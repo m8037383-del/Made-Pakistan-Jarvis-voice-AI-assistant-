@@ -47,6 +47,8 @@ data class OrchestrationResult(
     val huntedProductData: Map<String, Any?> = emptyMap(),
     val openDeepResearch: Boolean = false,
     val deepResearchTopic: String? = null,
+    val deepResearchDirection: String? = null,
+    val deepResearchIsReResearch: Boolean = false,
     val openAmoledMap: Boolean = false,
     val openAuraControl: Boolean = false,
     val openAiCam: Boolean = false,
@@ -157,7 +159,8 @@ class ActionOrchestrationEngine(
         JarvisToolDefinition("master_prompt_rule_add", "Master Prompt Custom Rules", "Inject expandable priority rules into JARVIS Master Prompt v4.0"),
         JarvisToolDefinition("privacy_local_lockdown", "Privacy & Local Storage Audit", "Verify local-only Room DB storage and personal API isolation"),
         JarvisToolDefinition("open_capcut_studio", "CapCut AI Editing Studio", "Create pro CapCut video & photo edit blueprints and launch CapCut"),
-        JarvisToolDefinition("open_account_login", "Account & Login Center", "Manage Google Sign-In session, switch accounts, PIN lock, or sign out")
+        JarvisToolDefinition("open_account_login", "Account & Login Center", "Manage Google Sign-In session, switch accounts, PIN lock, or sign out"),
+        JarvisToolDefinition("open_deep_research", "Gemini Flash Deep Research", "Conduct fresh multi-angle Gemini Flash Deep Research and anti-repeat re-research without Google")
     )
 
     /**
@@ -179,8 +182,8 @@ class ActionOrchestrationEngine(
     private fun canHandleSingleLocally(prompt: String): Boolean {
         val lower = prompt.lowercase().trim()
 
-        // Deep Research
-        if (containsAny(lower, "deep research", "ڈیپ ریسرچ", "डीप रिसर्च", "research news", "latest news research")) return true
+        // Deep Research & Multi-Angle Re-Research
+        if (isDeepResearchRequest(lower)) return true
 
         // AMOLED Map & Weather Radar
         if (containsAny(lower, "amoled map", "vector map", "radar map", "नक्शा", "میپ", "نقشہ")) return true
@@ -370,6 +373,8 @@ class ActionOrchestrationEngine(
         var huntedProductData: Map<String, Any?> = emptyMap()
         var openDeepResearch = false
         var deepResearchTopic: String? = null
+        var deepResearchDirection: String? = null
+        var deepResearchIsReResearch = false
         var openAmoledMap = false
         var openAuraControl = false
         var openAiCam = false
@@ -405,6 +410,8 @@ class ActionOrchestrationEngine(
             if (res.huntedProductData.isNotEmpty()) huntedProductData = res.huntedProductData
             if (res.openDeepResearch) openDeepResearch = true
             if (!res.deepResearchTopic.isNullOrBlank()) deepResearchTopic = res.deepResearchTopic
+            if (!res.deepResearchDirection.isNullOrBlank()) deepResearchDirection = res.deepResearchDirection
+            if (res.deepResearchIsReResearch) deepResearchIsReResearch = true
             if (res.openAmoledMap) openAmoledMap = true
             if (res.openAuraControl) openAuraControl = true
             if (res.openAiCam) openAiCam = true
@@ -445,6 +452,8 @@ class ActionOrchestrationEngine(
             huntedProductData = huntedProductData,
             openDeepResearch = openDeepResearch,
             deepResearchTopic = deepResearchTopic,
+            deepResearchDirection = deepResearchDirection,
+            deepResearchIsReResearch = deepResearchIsReResearch,
             openAmoledMap = openAmoledMap,
             openAuraControl = openAuraControl,
             openAiCam = openAiCam,
@@ -470,33 +479,43 @@ class ActionOrchestrationEngine(
     ): OrchestrationResult {
         val lower = prompt.lowercase().trim()
 
-        // A. Deep Research
-        if (containsAny(lower, "deep research", "ڈیپ ریسرچ", "डीप रिसर्च", "research news", "latest news research")) {
+        // A. Deep Research & Multi-Angle Re-Research (Gemini Flash, No Google)
+        if (isDeepResearchRequest(lower)) {
+            val isReResearch = isReResearchPhrase(lower)
             val extractedTopic = extractDeepResearchTopic(prompt)
             val topicSuffix = if (!extractedTopic.isNullOrBlank()) " ($extractedTopic)" else ""
             val spoken = when {
-                isHindi -> if (extractedTopic != null) {
-                    "डीप रिसर्च हब खोला जा रहा है और \"$extractedTopic\" पर विस्तृत लाइव रिसर्च शुरू की जा रही है।"
+                isHindi -> if (isReResearch) {
+                    "Gemini Flash से बिल्कुल नए अंदाज़ में दोबारा डीप रिसर्च शुरू की जा रही है।"
+                } else if (extractedTopic != null) {
+                    "Gemini Flash डीप रिसर्च खोला जा रहा है और \"$extractedTopic\" पर नई रिसर्च शुरू की जा रही है।"
                 } else {
-                    "डीप रिसर्च हब खोला जा रहा है। लाइव समाचार और तथ्य तैयार किए जा रहे हैं।"
+                    "Gemini Flash डीप रिसर्च हब खोला जा रहा है।"
                 }
-                isUrdu -> if (extractedTopic != null) {
-                    "ڈیپ ریسرچ کھولا جا رہا ہے اور \"$extractedTopic\" پر مکمل لائیو تحقیق شروع کی جا رہی ہے۔"
+                isUrdu -> if (isReResearch) {
+                    "جیمنی فلیش کے ساتھ بالکل نئے زاویے سے دوبارہ ڈیپ ریسرچ شروع کی جا رہی ہے۔"
+                } else if (extractedTopic != null) {
+                    "جیمنی فلیش ڈیپ ریسرچ کھولا جا رہا ہے اور \"$extractedTopic\" پر نئی تحقیق شروع کی جا رہی ہے۔"
                 } else {
-                    "ڈیپ ریسرچ ہب کھولا جا رہا ہے، لائیو خبریں اور تحقیق تیار ہو رہی ہے۔"
+                    "جیمنی فلیش ڈیپ ریسرچ ہب کھولا جا رہا ہے۔"
                 }
-                else -> if (extractedTopic != null) {
-                    "Launching JARVIS Deep Research on \"$extractedTopic\"."
+                else -> if (isReResearch) {
+                    "Re-running Gemini Flash Deep Research with a completely fresh angle."
+                } else if (extractedTopic != null) {
+                    "Launching Gemini Flash Deep Research on \"$extractedTopic\"."
                 } else {
-                    "Launching JARVIS Deep Research. Live intelligence synthesis active."
+                    "Launching Gemini Flash Deep Research."
                 }
             }
             return OrchestrationResult(
                 spokenConfirmation = spoken,
                 displayMessage = "JARVIS Deep Research Active$topicSuffix",
                 actionType = "DEEP_RESEARCH",
+                executedTools = listOf("open_deep_research"),
                 openDeepResearch = true,
-                deepResearchTopic = extractedTopic
+                deepResearchTopic = extractedTopic,
+                deepResearchDirection = if (isReResearch) prompt.trim() else null,
+                deepResearchIsReResearch = isReResearch
             )
         }
 
@@ -1467,9 +1486,31 @@ class ActionOrchestrationEngine(
             .trim()
     }
 
+    internal fun isDeepResearchRequest(lower: String): Boolean {
+        return containsAny(
+            lower,
+            "deep research", "ڈیپ ریسرچ", "डीप रिसर्च",
+            "research news", "latest news research",
+            "re-research", "research again", "new angle research",
+            "dobara research", "dobara deep research", "alag research",
+            "دوبارہ ریسرچ", "دوبارہ ڈیپ ریسرچ", "پھر سے ریسرچ", "الگ ریسرچ",
+            "दोबारा रिसर्च", "दोबारा डीप रिसर्च", "फिर से रिसर्च", "अलग रिसर्च"
+        )
+    }
+
+    internal fun isReResearchPhrase(lower: String): Boolean {
+        return containsAny(
+            lower,
+            "re-research", "research again", "new angle", "fresh angle", "differently",
+            "dobara", "phir se", "alag tarah", "naya jawab", "naye tarike",
+            "دوبارہ", "پھر سے", "الگ انداز", "نئے زاویے",
+            "दोबारा", "फिर से", "अलग तरीके", "नए नज़रिए"
+        )
+    }
+
     internal fun extractDeepResearchTopic(prompt: String): String? {
         var cleaned = cleanPrompt(prompt)
-            .replace("(?i)(latest news research|research news|deep research|डीप रिसर्च|ڈیپ ریسرچ)".toRegex(), " ")
+            .replace("(?i)(latest news research|research news|deep research|re-research|research again|dobara research|alag research|डीप रिसर्च|ڈیپ ریسرچ|دوبارہ ریسرچ|دوबारा रिसर्च)".toRegex(), " ")
             .replace("(?i)(open|launch|start|please|karo|kardo|kar do|batao|bataiye|khole|kholo|खोलो|करो|कीजिए|बताओ|کھولو|کرو|بتاؤ|شروع کرو)".toRegex(), " ")
             .replace("(?i)(\\babout\\b|\\bon\\b|\\bfor\\b|\\bof\\b|\\bregarding\\b|\\bper\\b|\\bpar\\b|ke bare mein|ke baare mein|کے بارے میں|کے متعلق|پر|के बारे में|पर)".toRegex(), " ")
             .replace("[,:;?!।۔]+".toRegex(), " ")
@@ -1614,8 +1655,8 @@ class ActionOrchestrationEngine(
             if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("where_am_i_gps"), stepResults = listOf(res))
         }
 
-        // 13. Global Real-Time News Headlines
-        if (containsAny(lower, "headlines", "news", "خبریں", "تازہ ترین خبر", "ताज़ा ख़बरें")) {
+        // 13. Global Real-Time News Headlines (strictly headline requests, never hijacking general Q&A)
+        if (containsAny(lower, "headlines", "latest news", "today's news", "todays news", "تازہ ترین خبریں", "خبریں سناؤ", "ताज़ा ख़बरें", "समाचार सुनाओ")) {
             val cat = if (lower.contains("tech")) "Technology" else if (lower.contains("world") || lower.contains("دنیا")) "World" else "General"
             val res = spManager.execute("global_news_headlines", mapOf("category" to cat), language)
             if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("global_news_headlines"), stepResults = listOf(res))

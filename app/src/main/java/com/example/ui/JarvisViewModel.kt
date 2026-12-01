@@ -32,6 +32,8 @@ import com.example.service.CapCutEditingEngine
 import com.example.service.ChatMessageItem
 import com.example.service.DeepResearchEngine
 import com.example.service.DeepResearchSource
+import com.example.service.DeepResearchStyle
+import com.example.service.DeepResearchTurn
 import com.example.service.GeminiLiveService
 import com.example.service.GeminiRestService
 import com.example.service.JarvisActionCallback
@@ -145,6 +147,10 @@ data class JarvisUiState(
     val deepResearchResult: String? = null,
     val deepResearchSources: List<DeepResearchSource> = emptyList(),
     val deepResearchError: String? = null,
+    val deepResearchStyle: String = DeepResearchStyle.COMPREHENSIVE.id,
+    val deepResearchDirection: String = "",
+    val deepResearchHistory: List<DeepResearchTurn> = emptyList(),
+    val deepResearchIteration: Int = 0,
     val currentUserId: String? = null,
     val userDisplayName: String? = null,
     val userEmail: String? = null,
@@ -337,6 +343,22 @@ class JarvisViewModel(
             override fun onOpenAccountLogin() {
                 viewModelScope.launch(Dispatchers.Main) {
                     openAccountLogin(true)
+                }
+            }
+
+            override fun onOpenDeepResearch(topic: String, angle: String, reResearch: Boolean) {
+                viewModelScope.launch(Dispatchers.Main) {
+                    openDeepResearch(true)
+                    if (reResearch && _uiState.value.deepResearchQuery.isNotBlank() && topic.isBlank()) {
+                        reResearchWithDirection(angle.ifBlank { "Fresh angle with new examples" })
+                    } else if (topic.isNotBlank()) {
+                        startDeepResearch(
+                            query = topic,
+                            autoSpeak = true,
+                            customDirection = angle,
+                            isReResearch = reResearch
+                        )
+                    }
                 }
             }
         }
@@ -951,8 +973,17 @@ class JarvisViewModel(
         if (orchResult.openDeepResearch) {
             openDeepResearch(true)
             val topic = orchResult.deepResearchTopic
-            if (!topic.isNullOrBlank()) {
-                startDeepResearch(topic, autoSpeak = true)
+            val direction = orchResult.deepResearchDirection.orEmpty()
+            val isReResearch = orchResult.deepResearchIsReResearch
+            if (isReResearch && _uiState.value.deepResearchQuery.isNotBlank() && topic.isNullOrBlank()) {
+                reResearchWithDirection(direction.ifBlank { "Provide a completely fresh angle with new examples" })
+            } else if (!topic.isNullOrBlank()) {
+                startDeepResearch(
+                    query = topic,
+                    autoSpeak = true,
+                    customDirection = direction,
+                    isReResearch = isReResearch
+                )
             }
         }
         if (orchResult.openAmoledMap) {
@@ -1026,7 +1057,13 @@ class JarvisViewModel(
         }
     }
 
-    fun startDeepResearch(query: String, autoSpeak: Boolean = true) {
+    fun startDeepResearch(
+        query: String,
+        autoSpeak: Boolean = true,
+        style: String = _uiState.value.deepResearchStyle,
+        customDirection: String = "",
+        isReResearch: Boolean = false
+    ) {
         val cleanQuery = query.trim()
         if (cleanQuery.isBlank()) {
             _uiState.update {
@@ -1035,7 +1072,8 @@ class JarvisViewModel(
             return
         }
 
-        val policyCheck = WebsiteDefenseManager.evaluateSecurityRequest(cleanQuery, _uiState.value.selectedLanguage)
+        val securityTarget = "$cleanQuery $customDirection".trim()
+        val policyCheck = WebsiteDefenseManager.evaluateSecurityRequest(securityTarget, _uiState.value.selectedLanguage)
         if (!policyCheck.isAllowed) {
             deepResearchJob?.cancel()
             _uiState.update {
@@ -1050,10 +1088,23 @@ class JarvisViewModel(
             return
         }
 
+        val currentState = _uiState.value
+        val sameTopicRepeat = currentState.deepResearchQuery.equals(cleanQuery, ignoreCase = true) &&
+            !currentState.deepResearchResult.isNullOrBlank()
+        val nextIteration = if (isReResearch || customDirection.isNotBlank() || sameTopicRepeat) {
+            (currentState.deepResearchIteration + 1).coerceAtLeast(2)
+        } else {
+            1
+        }
+        val previousBriefing = if (nextIteration > 1) currentState.deepResearchResult else null
+
         deepResearchJob?.cancel()
         _uiState.update {
             it.copy(
                 deepResearchQuery = cleanQuery,
+                deepResearchStyle = style,
+                deepResearchDirection = customDirection.trim(),
+                deepResearchIteration = nextIteration,
                 isDeepResearching = true,
                 deepResearchStep = 1,
                 deepResearchResult = null,
@@ -1068,17 +1119,43 @@ class JarvisViewModel(
                     query = cleanQuery,
                     language = _uiState.value.selectedLanguage,
                     apiKey = _uiState.value.apiKey,
+                    style = style,
+                    customDirection = customDirection,
+                    previousReport = previousBriefing,
+                    iteration = nextIteration,
+                    selectedAiModel = _uiState.value.selectedAiModel,
                     onStepChanged = { step ->
                         _uiState.update { it.copy(deepResearchStep = step) }
+                    },
+                    onStreamingPartial = { partial ->
+                        _uiState.update { state ->
+                            if (state.isDeepResearching) state.copy(deepResearchResult = partial) else state
+                        }
                     }
                 )
-                _uiState.update {
-                    it.copy(
+                val newTurn = DeepResearchTurn(
+                    query = report.query,
+                    style = report.style,
+                    direction = customDirection.trim().ifBlank { null },
+                    report = report.detailedReport,
+                    sources = report.sources,
+                    iteration = report.iteration,
+                    modelLabel = report.modelUsed
+                )
+                _uiState.update { state ->
+                    val updatedHistory = if (nextIteration == 1 && !sameTopicRepeat) {
+                        listOf(newTurn)
+                    } else {
+                        (state.deepResearchHistory + newTurn).takeLast(12)
+                    }
+                    state.copy(
                         isDeepResearching = false,
                         deepResearchStep = 5,
                         deepResearchResult = report.detailedReport,
                         deepResearchSources = report.sources,
-                        deepResearchError = report.aiErrorMessage
+                        deepResearchError = report.aiErrorMessage,
+                        deepResearchHistory = updatedHistory,
+                        deepResearchIteration = report.iteration
                     )
                 }
                 if (autoSpeak) {
@@ -1096,6 +1173,54 @@ class JarvisViewModel(
                     )
                 }
             }
+        }
+    }
+
+    fun setDeepResearchStyle(styleId: String) {
+        _uiState.update { it.copy(deepResearchStyle = styleId) }
+    }
+
+    fun reResearchWithDirection(direction: String, style: String = _uiState.value.deepResearchStyle) {
+        val activeTopic = _uiState.value.deepResearchQuery.trim()
+        val effectiveTopic = activeTopic.ifBlank { direction.trim() }
+        if (effectiveTopic.isBlank()) return
+        startDeepResearch(
+            query = effectiveTopic,
+            autoSpeak = true,
+            style = style,
+            customDirection = if (activeTopic.isBlank()) "" else direction.trim(),
+            isReResearch = activeTopic.isNotBlank()
+        )
+    }
+
+    fun selectDeepResearchTurn(turn: DeepResearchTurn) {
+        _uiState.update {
+            it.copy(
+                deepResearchQuery = turn.query,
+                deepResearchStyle = turn.style,
+                deepResearchDirection = turn.direction.orEmpty(),
+                deepResearchResult = turn.report,
+                deepResearchSources = turn.sources,
+                deepResearchIteration = turn.iteration,
+                deepResearchError = null
+            )
+        }
+    }
+
+    fun clearDeepResearchSession() {
+        deepResearchJob?.cancel()
+        _uiState.update {
+            it.copy(
+                deepResearchQuery = "",
+                isDeepResearching = false,
+                deepResearchStep = 0,
+                deepResearchResult = null,
+                deepResearchSources = emptyList(),
+                deepResearchError = null,
+                deepResearchDirection = "",
+                deepResearchHistory = emptyList(),
+                deepResearchIteration = 0
+            )
         }
     }
 

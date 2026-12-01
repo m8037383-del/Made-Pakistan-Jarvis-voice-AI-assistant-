@@ -36,6 +36,7 @@ interface JarvisActionCallback {
     fun onOpenNetflixHub()
     fun onOpenCapCutStudio(editPrompt: String = "") {}
     fun onOpenAccountLogin() {}
+    fun onOpenDeepResearch(topic: String = "", angle: String = "", reResearch: Boolean = false) {}
 }
 
 /**
@@ -583,6 +584,24 @@ class JarvisToolManager(
                     )
                 }
 
+                "open_deep_research", "deep_research", "re_research" -> {
+                    val topic = args["topic"]?.toString()?.trim().orEmpty()
+                    val angle = args["angle"]?.toString()?.trim().orEmpty()
+                    val reResearch = args["re_research"]?.toString()?.toBooleanStrictOrNull() ?: false
+                    actionCallback?.onOpenDeepResearch(topic = topic, angle = angle, reResearch = reResearch)
+                    val spoken = when {
+                        isUrdu -> if (topic.isNotBlank()) "جیمنی فلیش ڈیپ ریسرچ کھولا جا رہا ہے: \"$topic\"۔" else "جیمنی فلیش ڈیپ ریسرچ کھولا جا رہا ہے۔"
+                        isHindi -> if (topic.isNotBlank()) "Gemini Flash डीप रिसर्च खोला जा रहा है: \"$topic\"।" else "Gemini Flash डीप रिसर्च खोला जा रहा है।"
+                        else -> if (topic.isNotBlank()) "Opening Gemini Flash Deep Research on \"$topic\"." else "Opening Gemini Flash Deep Research."
+                    }
+                    ToolExecutionResult(
+                        spokenConfirmation = spoken,
+                        displayMessage = "DEEP_RESEARCH_OPENED",
+                        actionType = "DEEP_RESEARCH",
+                        data = mapOf("topic" to topic, "angle" to angle, "reResearch" to reResearch)
+                    )
+                }
+
                 else -> {
                     // 30 Cutting-Edge AI Superpower Features
                     val superpowerResult = superpowersManager.execute(toolName, args, language)
@@ -985,14 +1004,28 @@ class JarvisToolManager(
             return ToolExecutionResult(spokenConfirmation = spoken, displayMessage = "Maps Search: $cleanQuery", actionType = "SEARCH")
         }
 
-        // Default to Google search
-        val encoded = Uri.encode(cleanQuery)
-        openUrl("https://www.google.com/search?q=$encoded")
-        val spoken = if (isHindi) "'$cleanQuery' खोजा जा रहा है।" else if (isUrdu) "'$cleanQuery' تلاش کیا جا رہا ہے۔" else "Searching for '$cleanQuery'."
+        if (cleanApp.contains("google") || cleanApp.contains("chrome") || cleanApp.contains("browser")) {
+            val encoded = Uri.encode(cleanQuery)
+            openUrl("https://www.google.com/search?q=$encoded")
+            val spoken = if (isHindi) "गूगल पर '$cleanQuery' खोजा जा रहा है।" else if (isUrdu) "گوگل پر '$cleanQuery' تلاش کیا جا رہا ہے۔" else "Searching Google for '$cleanQuery'."
+            return ToolExecutionResult(
+                spokenConfirmation = spoken,
+                displayMessage = "Google Search: $cleanQuery",
+                actionType = "SEARCH"
+            )
+        }
+
+        // Route unspecified app searches to in-app Gemini Flash Deep Research instead of Google browser
+        actionCallback?.onOpenDeepResearch(topic = cleanQuery, angle = "", reResearch = false)
+        val spoken = when {
+            isHindi -> "'$cleanQuery' पर Gemini Flash डीप रिसर्च शुरू की जा रही है।"
+            isUrdu -> "'$cleanQuery' پر جیمنی فلیش ڈیپ ریسرچ شروع کی جا رہی ہے۔"
+            else -> "Running Gemini Flash Deep Research on '$cleanQuery'."
+        }
         return ToolExecutionResult(
             spokenConfirmation = spoken,
-            displayMessage = "Search: $cleanQuery",
-            actionType = "SEARCH"
+            displayMessage = "DEEP_RESEARCH_OPENED",
+            actionType = "DEEP_RESEARCH"
         )
     }
 

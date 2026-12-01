@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.JarvisDatabase
 import com.example.data.model.CustomCommandEntity
@@ -1175,7 +1176,105 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("capcut_generate_edit_button").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("capcut_launch_app_button").performScrollTo().assertIsDisplayed()
     }
+
+    @Test
+    fun `test DeepResearchEngine multi-angle anti-repetition prompt and Gemini Flash model resolution`() {
+        val promptPass1 = com.example.service.DeepResearchEngine.buildResearchPrompt(
+            query = "AI Jobs 2026",
+            targetLang = "hinglish",
+            sources = emptyList(),
+            style = com.example.service.DeepResearchStyle.STEP_BY_STEP,
+            customDirection = "Focus on freelance earning roadmap",
+            previousReport = null,
+            iteration = 1
+        )
+        assertTrue(promptPass1.contains("AI Jobs 2026"))
+        assertTrue(promptPass1.contains("Step-by-Step"))
+        assertTrue(promptPass1.contains("Focus on freelance earning roadmap"))
+        assertTrue(promptPass1.contains("Gemini Flash"))
+
+        val promptPass2 = com.example.service.DeepResearchEngine.buildResearchPrompt(
+            query = "AI Jobs 2026",
+            targetLang = "ur",
+            sources = emptyList(),
+            style = com.example.service.DeepResearchStyle.FRESH_ANGLE,
+            customDirection = "بالکل نئے بزنس آئیڈیاز بتاؤ",
+            previousReport = "Old report about AI prompts and coding",
+            iteration = 2
+        )
+        assertTrue(promptPass2.contains("RE-RESEARCH PASS #2"))
+        assertTrue(promptPass2.contains("STRICT ANTI-REPETITION MANDATE"))
+        assertTrue(promptPass2.contains("Old report about AI prompts and coding"))
+        assertEquals(
+            com.example.service.GeminiRestService.DEFAULT_MODEL_NAME,
+            com.example.service.DeepResearchEngine.resolveResearchModelName("Gemini 3.8 Flash")
+        )
+    }
+
+    @Test
+    fun `test ActionOrchestrationEngine routes re-research to DeepResearch and lets Gemini Flash answer general questions without Google`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val toolManager = JarvisToolManager(app)
+        val engine = ActionOrchestrationEngine(app, toolManager)
+
+        val reResearchRes = engine.orchestrateCommand("دوبارہ ڈیپ ریسرچ کرو AI jobs پر", "ur")
+        assertTrue(reResearchRes.openDeepResearch)
+        assertTrue(reResearchRes.deepResearchIsReResearch)
+
+        // General Gemini Flash Q&A must NOT be hijacked into Google search or local news headlines
+        assertFalse(engine.canHandleLocally("Mujhe naye AI jobs ke bare mein Gemini Flash se jawab dein"))
+    }
+
+    @Test
+    fun `test DeepResearchSheet renders style pills and anti-repeat follow-up re-research controls`() {
+        var capturedDirection = ""
+        var capturedStyle = ""
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                com.example.ui.components.DeepResearchSheet(
+                    initialQuery = "AI Jobs 2026",
+                    isResearching = false,
+                    researchStep = 5,
+                    researchResult = "Initial Gemini Flash briefing on AI Jobs 2026.",
+                    sources = emptyList(),
+                    errorMessage = null,
+                    selectedLanguage = "en",
+                    selectedStyle = com.example.service.DeepResearchStyle.COMPREHENSIVE.id,
+                    researchIteration = 1,
+                    researchHistory = listOf(
+                        com.example.service.DeepResearchTurn(
+                            query = "AI Jobs 2026",
+                            style = com.example.service.DeepResearchStyle.COMPREHENSIVE.id,
+                            direction = null,
+                            report = "Initial Gemini Flash briefing on AI Jobs 2026.",
+                            sources = emptyList(),
+                            iteration = 1,
+                            modelLabel = "gemini-3.8-flash"
+                        )
+                    ),
+                    selectedAiModel = "Gemini 3.8 Flash",
+                    onStyleSelected = {},
+                    onStartResearch = {},
+                    onReResearchWithDirection = { dir, style ->
+                        capturedDirection = dir
+                        capturedStyle = style
+                    },
+                    onSelectHistoryTurn = {},
+                    onClearSession = {},
+                    onSpeakSummary = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("deep_research_style_selector").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("deep_research_followup_input").performScrollTo().performTextInput("Focus on remote jobs only")
+        composeTestRule.onNodeWithTag("deep_research_reresearch_button").performScrollTo().performClick()
+        assertEquals("Focus on remote jobs only", capturedDirection)
+        assertEquals(com.example.service.DeepResearchStyle.COMPREHENSIVE.id, capturedStyle)
+    }
 }
+
 
 
 

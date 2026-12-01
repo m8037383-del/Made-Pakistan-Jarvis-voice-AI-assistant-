@@ -707,7 +707,17 @@ fun JarvisScreen(
                 sources = uiState.deepResearchSources,
                 errorMessage = uiState.deepResearchError,
                 selectedLanguage = uiState.selectedLanguage,
+                selectedStyle = uiState.deepResearchStyle,
+                researchIteration = uiState.deepResearchIteration,
+                researchHistory = uiState.deepResearchHistory,
+                selectedAiModel = uiState.selectedAiModel,
+                onStyleSelected = { style -> viewModel.setDeepResearchStyle(style) },
                 onStartResearch = { topic -> viewModel.startDeepResearch(topic, autoSpeak = true) },
+                onReResearchWithDirection = { direction, style ->
+                    viewModel.reResearchWithDirection(direction, style)
+                },
+                onSelectHistoryTurn = { turn -> viewModel.selectDeepResearchTurn(turn) },
+                onClearSession = { viewModel.clearDeepResearchSession() },
                 onSpeakSummary = { summary -> viewModel.replayMessageSpeech(summary) },
                 onDismiss = { viewModel.openDeepResearch(false) }
             )

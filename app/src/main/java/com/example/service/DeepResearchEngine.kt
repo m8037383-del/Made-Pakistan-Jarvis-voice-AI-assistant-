@@ -2,7 +2,6 @@ package com.example.service
 
 import android.util.Log
 import com.google.firebase.Firebase
-import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.generationConfig
 import kotlinx.coroutines.CancellationException
@@ -21,11 +20,73 @@ import java.io.StringReader
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
+enum class DeepResearchStyle(
+    val id: String,
+    val label: String,
+    val labelUr: String,
+    val labelHi: String,
+    val promptDirective: String
+) {
+    COMPREHENSIVE(
+        id = "comprehensive",
+        label = "Comprehensive",
+        labelUr = "مکمل تجزیہ",
+        labelHi = "पूरी जानकारी",
+        promptDirective = "Provide a complete, deeply analytical briefing covering: Core Answer, Background & Mechanism, Key Facts & Real Examples, Current Real-World Impact, and Actionable Takeaways."
+    ),
+    STEP_BY_STEP(
+        id = "step_by_step",
+        label = "Step-by-Step",
+        labelUr = "طریقہ کار / گائیڈ",
+        labelHi = "स्टेप-बाय-स्टेप",
+        promptDirective = "Structure the research strictly as an actionable, practical Step-by-Step Guide / Roadmap with Prerequisites, Numbered Execution Steps, Tools/Resources needed, Common Mistakes to avoid, and Concrete Next Actions."
+    ),
+    PROS_CONS(
+        id = "pros_cons",
+        label = "Pros & Cons",
+        labelUr = "فوائد و نقصانات",
+        labelHi = "फायदे व नुकसान",
+        promptDirective = "Conduct a sharp comparative analysis with: Strengths & Advantages, Weaknesses & Risks, Side-by-Side Alternatives, Cost/Effort Reality Check, and Final Verdict."
+    ),
+    DEEP_TECHNICAL(
+        id = "technical",
+        label = "Technical Dive",
+        labelUr = "ٹیکنیکل ڈیپ",
+        labelHi = "टेक्निकल",
+        promptDirective = "Go deep into technical mechanics, architecture, underlying principles, benchmarks/metrics, edge cases, and expert-level implementation nuances."
+    ),
+    FRESH_ANGLE(
+        id = "fresh_angle",
+        label = "Fresh Angle",
+        labelUr = "نیا زاویہ",
+        labelHi = "नया नज़रिया",
+        promptDirective = "Present non-obvious, contrarian, and fresh perspectives—hidden opportunities, overlooked angles, emerging 2025-2026 trends, and original real-world case studies."
+    );
+
+    companion object {
+        fun fromId(id: String?): DeepResearchStyle {
+            return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: COMPREHENSIVE
+        }
+    }
+}
+
 data class DeepResearchSource(
     val title: String,
     val snippet: String,
     val url: String,
     val sourceName: String
+)
+
+data class DeepResearchTurn(
+    val id: Long = System.currentTimeMillis(),
+    val query: String,
+    val style: String,
+    val direction: String?,
+    val report: String,
+    val sources: List<DeepResearchSource>,
+    val iteration: Int,
+    val modelLabel: String,
+    val timestamp: Long = System.currentTimeMillis()
 )
 
 data class DeepResearchReport(
@@ -34,76 +95,107 @@ data class DeepResearchReport(
     val spokenSummary: String,
     val sources: List<DeepResearchSource>,
     val isOfflineFallback: Boolean = false,
-    val aiErrorMessage: String? = null
+    val aiErrorMessage: String? = null,
+    val style: String = DeepResearchStyle.COMPREHENSIVE.id,
+    val iteration: Int = 1,
+    val modelUsed: String = "gemini-3.8-flash"
 )
 
 /**
- * Multi-source Deep Research Engine for JARVIS.
- * Queries live Wikipedia, DuckDuckGo Instant Answers, and Google News RSS in parallel,
- * then synthesizes a comprehensive, topic-specific report via Firebase AI Logic (gemini-3.8-flash).
+ * Gemini-Flash-First Multi-Angle Deep Research Engine for JARVIS.
+ * Uses Firebase AI Logic (gemini-3.8-flash by default) with real-time streaming,
+ * anti-repetition re-research across multiple angles/follow-ups, and NO Google search redirects.
  */
 object DeepResearchEngine {
     private const val TAG = "DeepResearchEngine"
-    private const val RESEARCH_MODEL_NAME = "gemini-3.8-flash"
+    private const val RESEARCH_MODEL_NAME = GeminiRestService.DEFAULT_MODEL_NAME
     private const val RESEARCH_TIMEOUT_MS = 60_000L
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(10, TimeUnit.SECONDS)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .writeTimeout(8, TimeUnit.SECONDS)
             .build()
     }
 
-    // Lazy initialization ensures Firebase.ai is only resolved when synthesis runs.
-    private val researchModel: GenerativeModel by lazy {
+    // Lazy default model reference ensures Firebase.ai is only evaluated on demand.
+    private val defaultResearchModel by lazy {
         Firebase.ai.generativeModel(
             modelName = RESEARCH_MODEL_NAME,
             generationConfig = generationConfig {
-                temperature = 0.4f
-                topP = 0.92f
-                maxOutputTokens = 2048
+                temperature = 0.55f
+                topP = 0.94f
+                maxOutputTokens = 2560
             }
         )
+    }
+
+    internal fun resolveResearchModelName(selectedAiModel: String): String {
+        val normalized = selectedAiModel.lowercase()
+        return when {
+            normalized.contains("lite") -> GeminiRestService.LITE_MODEL_NAME
+            normalized.contains("argon") -> GeminiRestService.PRO_MODEL_NAME
+            else -> RESEARCH_MODEL_NAME
+        }
     }
 
     suspend fun conductResearch(
         query: String,
         language: String,
         apiKey: String = "",
-        onStepChanged: (Int) -> Unit = {}
+        style: String = DeepResearchStyle.COMPREHENSIVE.id,
+        customDirection: String = "",
+        previousReport: String? = null,
+        iteration: Int = 1,
+        selectedAiModel: String = "Gemini 3.8 Flash",
+        onStepChanged: (Int) -> Unit = {},
+        onStreamingPartial: (String) -> Unit = {}
     ): DeepResearchReport = withContext(Dispatchers.IO) {
-        val cleanQuery = query.trim().ifBlank { "Global Science & Technology" }
-        val effectiveLang = resolveTargetLanguage(cleanQuery, language)
+        val cleanQuery = query.trim().ifBlank { "Modern Artificial Intelligence & Career Opportunities" }
+        val effectiveLang = resolveTargetLanguage(
+            text = "$cleanQuery $customDirection".trim(),
+            selectedLanguage = language
+        )
+        val resolvedStyle = DeepResearchStyle.fromId(style)
+        val modelName = resolveResearchModelName(selectedAiModel)
 
-        // Step 1: Query Normalization & Multi-Feed Dispatch
+        // Step 1: Query & Angle Normalization
         withContext(Dispatchers.Main) { onStepChanged(1) }
 
-        // Step 2: Live Multi-Source Retrieval (Wikipedia + DuckDuckGo + Google News RSS)
+        // Step 2: Optional Open Reference Context (Wikipedia + DuckDuckGo ONLY — NEVER Google)
         withContext(Dispatchers.Main) { onStepChanged(2) }
         val gatheredSources = coroutineScope {
             val wikiDeferred = async { fetchWikipediaSources(cleanQuery, effectiveLang) }
             val ddgDeferred = async { fetchDuckDuckGoSources(cleanQuery) }
-            val newsDeferred = async { fetchGoogleNewsSources(cleanQuery) }
 
             val combined = mutableListOf<DeepResearchSource>()
             combined.addAll(wikiDeferred.await())
             combined.addAll(ddgDeferred.await())
-            combined.addAll(newsDeferred.await())
             combined
         }
 
-        // Step 3: Fact Extraction & Source Deduplication
+        // Step 3: Fact Verification & Context Preparation
         withContext(Dispatchers.Main) { onStepChanged(3) }
         val uniqueSources = gatheredSources
             .filter { it.title.isNotBlank() && (it.snippet.isNotBlank() || it.url.isNotBlank()) }
             .distinctBy { it.url.lowercase().ifBlank { it.title.lowercase() } }
-            .take(8)
+            .take(5)
 
-        // Step 4: Deep Synthesis & Structured Briefing Generation via Firebase AI Logic
+        // Step 4: Live Streaming Gemini Flash Synthesis (with anti-repetition for re-research)
         withContext(Dispatchers.Main) { onStepChanged(4) }
         var offlineFallback = false
-        val synthesisOutcome = synthesizeWithGemini(cleanQuery, effectiveLang, uniqueSources)
+        val synthesisOutcome = synthesizeWithGeminiStream(
+            query = cleanQuery,
+            targetLang = effectiveLang,
+            sources = uniqueSources,
+            style = resolvedStyle,
+            customDirection = customDirection.trim(),
+            previousReport = previousReport,
+            iteration = iteration,
+            modelName = modelName,
+            onStreamingPartial = onStreamingPartial
+        )
         val geminiDraft = synthesisOutcome.first
         val aiError = synthesisOutcome.second
 
@@ -116,7 +208,7 @@ object DeepResearchEngine {
             }
         }
 
-        // Step 5: Voice Synthesis Preparation
+        // Step 5: Finalize Briefing & Voice Summary
         withContext(Dispatchers.Main) { onStepChanged(5) }
         val spokenSummary = extractSpokenSummary(detailedReport, cleanQuery, effectiveLang)
 
@@ -126,11 +218,14 @@ object DeepResearchEngine {
             spokenSummary = spokenSummary,
             sources = uniqueSources,
             isOfflineFallback = offlineFallback,
-            aiErrorMessage = if (geminiDraft.isNullOrBlank()) aiError else null
+            aiErrorMessage = if (geminiDraft.isNullOrBlank()) aiError else null,
+            style = resolvedStyle.id,
+            iteration = iteration,
+            modelUsed = modelName
         )
     }
 
-    internal fun resolveTargetLanguage(query: String, selectedLanguage: String): String {
+    internal fun resolveTargetLanguage(text: String, selectedLanguage: String): String {
         val norm = selectedLanguage.lowercase().trim()
         if (norm != "auto" && norm.isNotBlank()) {
             return when {
@@ -141,16 +236,171 @@ object DeepResearchEngine {
             }
         }
         return when {
-            query.any { it in '\u0600'..'\u06FF' } -> "ur"
-            query.any { it in '\u0900'..'\u097F' } -> "hi"
-            query.any { it in '\u0A00'..'\u0A7F' } -> "pa"
+            text.any { it in '\u0600'..'\u06FF' } -> "ur"
+            text.any { it in '\u0900'..'\u097F' } -> "hi"
+            text.any { it in '\u0A00'..'\u0A7F' } -> "pa"
+            looksLikeHinglishOrRomanUrdu(text) -> "hinglish"
             else -> "en"
+        }
+    }
+
+    private fun looksLikeHinglishOrRomanUrdu(text: String): Boolean {
+        val lower = text.lowercase()
+        val markers = listOf(
+            "kya", "kaise", "kyun", "kaisa", "batao", "karo", "chahiye",
+            "mujhe", "mera", "meri", "iska", "iske", "naye", "alag",
+            "dobara", "samjhao", "fayde", "nuksan", "tarika", "mein", "aur"
+        )
+        val tokens = lower.split("\\s+".toRegex()).toSet()
+        return markers.count { it in tokens } >= 2
+    }
+
+    internal fun buildResearchPrompt(
+        query: String,
+        targetLang: String,
+        sources: List<DeepResearchSource>,
+        style: DeepResearchStyle,
+        customDirection: String,
+        previousReport: String?,
+        iteration: Int
+    ): String {
+        val langInstruction = when (targetLang) {
+            "ur" -> "Write the ENTIRE deep research report in natural, rich, crystal-clear Urdu (اردو)."
+            "hi" -> "Write the ENTIRE deep research report in natural, rich, crystal-clear Hindi (हिन्दी)."
+            "pa" -> "Write the ENTIRE deep research report in natural, fluent Punjabi (پنجابی / شاہ مکھی)."
+            "hinglish" -> "Respond naturally in clear Hinglish / Roman Urdu-Hindi mixed with crisp English technical terms, matching the user's conversational style."
+            else -> "Write the ENTIRE deep research report in clear, authoritative, easy-to-scan English."
+        }
+
+        val evidenceBlock = if (sources.isNotEmpty()) {
+            sources.mapIndexed { idx, s ->
+                "[Reference ${idx + 1} - ${s.sourceName}] ${s.title}\n${s.snippet.take(700)}"
+            }.joinToString("\n\n")
+        } else {
+            "Use your full Gemini Flash knowledge directly without needing external web redirects."
+        }
+
+        val directionSection = if (customDirection.isNotBlank()) {
+            """
+CUSTOM USER INSTRUCTION / SPECIFIC FOCUS:
+"$customDirection"
+You MUST tailor the entire research directly around this instruction!
+            """.trimIndent()
+        } else {
+            ""
+        }
+
+        val antiRepetitionSection = if (!previousReport.isNullOrBlank() || iteration > 1) {
+            val prevSnippet = previousReport?.take(1400).orEmpty()
+            """
+RE-RESEARCH PASS #$iteration — STRICT ANTI-REPETITION MANDATE:
+The user explicitly requested a NEW, DIFFERENT, and FRESH Deep Research pass.
+- DO NOT repeat the earlier answer's phrasing, examples, or structure.
+- Introduce genuinely fresh insights, concrete real-world examples, new angles, deeper facts, and practical nuance.
+${if (prevSnippet.isNotBlank()) "PREVIOUS BRIEFING TO AVOID REPEATING:\n$prevSnippet" else ""}
+            """.trimIndent()
+        } else {
+            ""
+        }
+
+        return """
+You are JARVIS powered directly by Gemini Flash. Conduct an original, high-value Deep Research briefing on:
+Topic: "$query"
+Research Mode: ${style.label} — ${style.promptDirective}
+
+$langInstruction
+
+$directionSection
+
+$antiRepetitionSection
+
+CORE RULES:
+1. Answer directly with Gemini Flash intelligence—never tell the user to search Google or output generic canned templates.
+2. Stay 100% specific to "$query"${if (customDirection.isNotBlank()) " and the user's exact request \"$customDirection\"" else ""}.
+3. Use clean headings, concise bullet points, real figures/examples, and practical actionable takeaways (500–850 words).
+
+SUPPLEMENTARY OPEN CONTEXT (optional background):
+$evidenceBlock
+        """.trimIndent()
+    }
+
+    private suspend fun synthesizeWithGeminiStream(
+        query: String,
+        targetLang: String,
+        sources: List<DeepResearchSource>,
+        style: DeepResearchStyle,
+        customDirection: String,
+        previousReport: String?,
+        iteration: Int,
+        modelName: String,
+        onStreamingPartial: (String) -> Unit
+    ): Pair<String?, String?> {
+        return try {
+            // Touch lazy default model first, then configure turn temperature dynamically
+            defaultResearchModel
+            val dynamicTemp = if (iteration > 1 || customDirection.isNotBlank() || style == DeepResearchStyle.FRESH_ANGLE) {
+                0.75f
+            } else {
+                0.48f
+            }
+            val turnModel = Firebase.ai.generativeModel(
+                modelName = modelName,
+                generationConfig = generationConfig {
+                    temperature = dynamicTemp
+                    topP = 0.94f
+                    maxOutputTokens = 2560
+                }
+            )
+
+            val promptText = buildResearchPrompt(
+                query = query,
+                targetLang = targetLang,
+                sources = sources,
+                style = style,
+                customDirection = customDirection,
+                previousReport = previousReport,
+                iteration = iteration
+            )
+
+            val accumulated = StringBuilder()
+            var lastEmittedLen = 0
+            withTimeout(RESEARCH_TIMEOUT_MS) {
+                turnModel.generateContentStream(promptText).collect { chunk ->
+                    val piece = chunk.text.orEmpty()
+                    if (piece.isNotEmpty()) {
+                        accumulated.append(piece)
+                        if (accumulated.length - lastEmittedLen >= 24 || piece.contains('\n')) {
+                            lastEmittedLen = accumulated.length
+                            val snapshot = accumulated.toString()
+                            withContext(Dispatchers.Main) {
+                                onStreamingPartial(snapshot)
+                            }
+                        }
+                    }
+                }
+            }
+            val finalText = accumulated.toString().trim()
+            if (finalText.isNotBlank()) {
+                withContext(Dispatchers.Main) {
+                    onStreamingPartial(finalText)
+                }
+                Pair(finalText, null)
+            } else {
+                Pair(null, "Gemini Flash returned an empty research synthesis.")
+            }
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "Gemini Flash Deep Research timed out after 60s", e)
+            Pair(null, "Gemini Flash timed out after 60 seconds. Showing verified background sources instead.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Gemini Flash Deep Research failed: ${e.message}", e)
+            Pair(null, "Gemini Flash error: ${e.localizedMessage ?: "Connection failed"}")
         }
     }
 
     private fun fetchWikipediaSources(query: String, targetLang: String): List<DeepResearchSource> {
         val results = mutableListOf<DeepResearchSource>()
-        // Query primary English Wikipedia, plus localized Wikipedia if script/lang differs
         val wikiLangs = buildList {
             if (targetLang == "ur") add("ur")
             if (targetLang == "hi") add("hi")
@@ -162,7 +412,7 @@ object DeepResearchEngine {
             try {
                 val encoded = URLEncoder.encode(query, "UTF-8")
                 val searchUrl =
-                    "https://$wikiLang.wikipedia.org/w/api.php?action=query&list=search&srsearch=$encoded&srlimit=3&format=json&utf8=1"
+                    "https://$wikiLang.wikipedia.org/w/api.php?action=query&list=search&srsearch=$encoded&srlimit=2&format=json&utf8=1"
                 val searchBody = executeGet(searchUrl) ?: continue
                 val searchArray = JSONObject(searchBody)
                     .optJSONObject("query")
@@ -178,7 +428,7 @@ object DeepResearchEngine {
                 for (title in titles) {
                     val encodedTitle = URLEncoder.encode(title, "UTF-8")
                     val extractUrl =
-                        "https://$wikiLang.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=false&explaintext=true&exchars=2400&titles=$encodedTitle&format=json&utf8=1&redirects=1"
+                        "https://$wikiLang.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=false&explaintext=true&exchars=1800&titles=$encodedTitle&format=json&utf8=1&redirects=1"
                     val extractBody = executeGet(extractUrl)
                     var fullExtract = ""
                     if (!extractBody.isNullOrBlank()) {
@@ -208,7 +458,7 @@ object DeepResearchEngine {
                         results.add(
                             DeepResearchSource(
                                 title = title,
-                                snippet = finalSnippet.take(1600),
+                                snippet = finalSnippet.take(1200),
                                 url = "https://$wikiLang.wikipedia.org/wiki/$pageSlug",
                                 sourceName = "Wikipedia (${wikiLang.uppercase()})"
                             )
@@ -249,7 +499,7 @@ object DeepResearchEngine {
             val related = json.optJSONArray("RelatedTopics")
             if (related != null) {
                 for (i in 0 until related.length()) {
-                    if (results.size >= 4) break
+                    if (results.size >= 3) break
                     val obj = related.optJSONObject(i) ?: continue
                     val text = obj.optString("Text").trim()
                     val firstUrl = obj.optString("FirstURL").trim()
@@ -270,18 +520,6 @@ object DeepResearchEngine {
             Log.w(TAG, "DuckDuckGo fetch failed for '$query': ${e.message}")
         }
         return results
-    }
-
-    private fun fetchGoogleNewsSources(query: String): List<DeepResearchSource> {
-        return try {
-            val encoded = URLEncoder.encode(query, "UTF-8")
-            val url = "https://news.google.com/rss/search?q=$encoded&hl=en-US&gl=US&ceid=US:en"
-            val xml = executeGet(url) ?: return emptyList()
-            parseGoogleNewsRss(xml)
-        } catch (e: Exception) {
-            Log.w(TAG, "Google News RSS fetch failed for '$query': ${e.message}")
-            emptyList()
-        }
     }
 
     internal fun parseGoogleNewsRss(xml: String, limit: Int = 4): List<DeepResearchSource> {
@@ -338,7 +576,7 @@ object DeepResearchEngine {
                                         title = title,
                                         snippet = metaSnippet,
                                         url = link,
-                                        sourceName = publisher.ifBlank { "Google News" }
+                                        sourceName = publisher.ifBlank { "News Feed" }
                                     )
                                 )
                             }
@@ -352,68 +590,6 @@ object DeepResearchEngine {
             Log.w(TAG, "RSS parse warning: ${e.message}")
         }
         return sources
-    }
-
-    private suspend fun synthesizeWithGemini(
-        query: String,
-        targetLang: String,
-        sources: List<DeepResearchSource>
-    ): Pair<String?, String?> {
-        return try {
-            val langInstruction = when (targetLang) {
-                "ur" -> "Write the ENTIRE deep research report in natural, rich, accurate Urdu (اردو)."
-                "hi" -> "Write the ENTIRE deep research report in natural, rich, accurate Hindi (हिंदी)."
-                "pa" -> "Write the ENTIRE deep research report in natural, fluent Punjabi (پنجابی / شاہ مکھی)."
-                else -> "Write the ENTIRE deep research report in clear, authoritative English."
-            }
-
-            val evidenceBlock = if (sources.isNotEmpty()) {
-                sources.mapIndexed { idx, s ->
-                    "[Source ${idx + 1} - ${s.sourceName}] ${s.title}\n${s.snippet.take(900)}\nURL: ${s.url}"
-                }.joinToString("\n\n")
-            } else {
-                "Live web feed returned minimal extracts; use accurate verified domain knowledge while staying strictly focused on the exact topic."
-            }
-
-            val promptText = """
-Conduct an exhaustive, in-depth Deep Research report specifically on this exact topic:
-"$query"
-
-$langInstruction
-
-STRICT RULES:
-1. Stay 100% focused on "$query". NEVER output generic or unrelated news stories.
-2. Synthesize verified details from the live evidence below along with deep analytical context.
-3. Structure the report cleanly with these clear sections:
-   - Executive Summary (Core answer & overview)
-   - Deep Background & How It Works / Core Concepts
-   - Key Facts, Figures & Evidence
-   - Latest Developments & Real-World Impact
-   - Actionable Takeaways & Conclusion
-4. Be thorough, insightful, and specific (around 450-750 words).
-
-LIVE GATHERED WEB EVIDENCE:
-$evidenceBlock
-            """.trimIndent()
-
-            val response = withTimeout(RESEARCH_TIMEOUT_MS) {
-                researchModel.generateContent(promptText)
-            }
-            val text = response.text?.trim()
-            if (!text.isNullOrBlank()) {
-                Pair(text, null)
-            } else {
-                Pair(null, "Firebase AI returned an empty research synthesis.")
-            }
-        } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "Firebase AI Deep Research timed out after 60s", e)
-            Pair(null, "AI synthesis timed out after 60 seconds. Showing live web sources instead.")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Firebase AI Deep Research failed: ${e.message}", e)
-            Pair(null, "AI synthesis error: ${e.localizedMessage ?: "Connection failed"}")
-        }
     }
 
     internal fun synthesizeFromLiveSources(
@@ -443,13 +619,13 @@ $evidenceBlock
         val sourcesTitle = when (targetLang) {
             "ur", "pa" -> "3. تصدیق شدہ ذرائع (Sources)"
             "hi" -> "3. सत्यापित स्रोत (Sources)"
-            else -> "3. Verified Web Sources"
+            else -> "3. Verified Open Sources"
         }
 
         val tipNote = when (targetLang) {
-            "ur" -> "\nنوٹ: تصدیق شدہ لائیو ذرائع سے مرتب کردہ (Firebase AI Logic فعال)۔"
-            "hi" -> "\nनोट: सत्यापित लाइव स्रोतों से संकलित (Firebase AI Logic सक्रिय)।"
-            else -> "\nCompiled from verified live web sources (Firebase AI Logic enabled)."
+            "ur" -> "\nنوٹ: تصدیق شدہ ذرائع اور جیمنی فلیش AI سے مرتب کردہ۔"
+            "hi" -> "\nनोट: सत्यापित स्रोतों और Gemini Flash AI से संकलित।"
+            else -> "\nCompiled from open references with Gemini Flash AI."
         }
 
         val sb = StringBuilder(header)
@@ -485,10 +661,10 @@ $evidenceBlock
         hasApiKey: Boolean
     ): String {
         return when (targetLang) {
-            "ur" -> "\"$query\" پر لائیو ڈیپ ریسرچ کے لیے انٹرنیٹ کنکشن دستیاب نہیں ہو سکا۔ براہ کرم اپنا نیٹ ورک چیک کریں اور دوبارہ کوشش کریں۔"
-            "hi" -> "\"$query\" पर लाइव डीप रिसर्च के लिए इंटरनेट डेटा प्राप्त नहीं हो सका। कृपया अपना नेटवर्क जांचें और पुनः प्रयास करें।"
-            "pa" -> "\"$query\" لئی لائیو انٹرنیٹ کنکشن دستیاب نہیں اے۔ براہ کرم کنکشن چیک کر کے دوبارہ کوشش کرو۔"
-            else -> "Unable to retrieve live web intelligence or Firebase AI synthesis for \"$query\". Please check your internet connection and try again."
+            "ur" -> "\"$query\" پر جیمنی فلیش ڈیپ ریسرچ کے لیے انٹرنیٹ کنکشن دستیاب نہیں ہو سکا۔ براہ کرم اپنا نیٹ ورک چیک کریں اور دوبارہ کوشش کریں۔"
+            "hi" -> "\"$query\" पर Gemini Flash डीप रिसर्च के लिए नेटवर्क डेटा प्राप्त नहीं हो सका। कृपया इंटरनेट जांचें और पुनः प्रयास करें।"
+            "pa" -> "\"$query\" لئی انٹرنیٹ کنکشن دستیاب نہیں اے۔ براہ کرم نیٹ ورک چیک کر کے دوبارہ کوشش کرو۔"
+            else -> "Unable to reach Gemini Flash or open references for \"$query\". Please check your internet connection and try again."
         }
     }
 

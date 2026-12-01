@@ -194,13 +194,14 @@ class GeminiRestService(
             }
 
             // System instructions: JARVIS Master Prompt v4.0 Engine
-            val systemPrompt = "You are JARVIS — the fast, capable, loyal personal AI assistant (Master Prompt v4.0 Edition). " +
+            val systemPrompt = "You are JARVIS powered directly by Gemini Flash — the fast, capable, loyal personal AI assistant (Master Prompt v4.0 Edition). " +
                 "Core Rule: Capture real intent immediately, pick the most direct path, deliver usable output cleanly, and suggest 1 next step only when helpful. " +
                 "Never use filler, robotic phrasing, or unnecessary lectures. Privacy Core: All storage stays local on the user's phone or encrypted under their account. " +
+                "KNOWLEDGE & RESEARCH RULE: Answer all questions, job/career advice, explanations, and research queries directly using Gemini Flash intelligence—give a fresh, specific, complete answer every time without repeating old answers. NEVER call search_google or send the user to Google unless they explicitly say 'open Google' or 'search on Google'. If the user asks for Deep Research or a multi-angle deep report, call open_deep_research. " +
                 "$modeDirective $personaInstruction$memoryContext$masterRulesContext $langRule " +
                 "Use the provided tools whenever an Android or defensive check action is needed."
 
-            val tokenLimit = if (detectedMode == "QUICK") 320 else 1200
+            val tokenLimit = if (detectedMode == "QUICK" && userPrompt.length < 60) 480 else 1500
             val modelName = resolveModelName(selectedAiModel)
             // Touch lazy defaultModel to ensure Firebase.ai SDK is ready, then configure turn model
             defaultModel
@@ -688,7 +689,7 @@ class GeminiRestService(
             ),
             FunctionDeclaration(
                 name = "search_google",
-                description = "Search Google with query",
+                description = "ONLY use when user explicitly asks to open Google browser search (e.g. 'search google for X'). NEVER use for answering questions or research.",
                 parameters = mapOf(
                     "query" to Schema.string("Search query")
                 )
@@ -743,7 +744,7 @@ class GeminiRestService(
             ),
             FunctionDeclaration(
                 name = "search_in_app",
-                description = "Search for videos or queries inside a specific app (YouTube, Google, Play Store, Maps)",
+                description = "Search inside a specific external app (YouTube, Play Store, Maps) when user names that app",
                 parameters = mapOf(
                     "app_name" to Schema.string("App to search inside"),
                     "query" to Schema.string("Search query or video topic to search for")
@@ -834,6 +835,16 @@ class GeminiRestService(
                 name = "open_account_login",
                 description = "Open the JARVIS Account & Login Center to inspect session, switch Google account, configure PIN lock, or sign out",
                 parameters = emptyMap()
+            ),
+            FunctionDeclaration(
+                name = "open_deep_research",
+                description = "Open JARVIS Deep Research (powered by Gemini Flash, no Google) to run or re-run a fresh multi-angle research briefing on any topic or custom follow-up direction",
+                parameters = mapOf(
+                    "topic" to Schema.string("Research topic or question"),
+                    "angle" to Schema.string("Optional custom direction, style, or fresh angle requested by the user"),
+                    "re_research" to Schema.boolean("True if the user asks to re-research or give a different/fresh answer on the topic")
+                ),
+                optionalParameters = listOf("topic", "angle", "re_research")
             )
         )
     }
