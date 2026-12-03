@@ -230,6 +230,18 @@ fun JarvisScreen(
         }
     }
 
+    val auraBorderTransition = rememberInfiniteTransition(label = "aura_border")
+    val auraBorderAlpha by auraBorderTransition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 0.75f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "aura_alpha"
+    )
+    val auraAccentColor = Color.hsv(uiState.orbColorHue.coerceIn(0f, 360f), 0.9f, 1f)
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = JarvisObsidian,
@@ -239,7 +251,18 @@ fun JarvisScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .background(JarvisObsidian),
+                .background(JarvisObsidian)
+                .then(
+                    if (uiState.isAuraBorderMode) {
+                        Modifier.border(
+                            width = 2.dp,
+                            color = auraAccentColor.copy(alpha = auraBorderAlpha),
+                            shape = RoundedCornerShape(16.dp)
+                        )
+                    } else {
+                        Modifier
+                    }
+                ),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Top HUD Bar with Back Button on Left and AI Cam + Settings on Right
@@ -247,6 +270,7 @@ fun JarvisScreen(
                 status = uiState.status,
                 voiceName = uiState.selectedVoice,
                 modelPersona = uiState.selectedModelPersona,
+                launcherIdentity = uiState.launcherIdentity,
                 onBack = handleBackNavigation,
                 onOpenAiCam = { viewModel.openAiCam(true) },
                 onOpenSettings = { viewModel.openSettings(true) }
@@ -318,7 +342,7 @@ fun JarvisScreen(
                     isSpeaking = uiState.isSpeaking,
                     orbType = uiState.orbType,
                     colorHue = uiState.orbColorHue,
-                    size = 175.dp,
+                    size = uiState.orbSize.coerceIn(120f, 250f).dp,
                     onClick = {
                         if (!hasMicPermission) {
                             permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -877,6 +901,7 @@ fun TopHudBar(
     status: AssistantStatus,
     voiceName: String,
     modelPersona: String,
+    launcherIdentity: String = "DEFAULT",
     onBack: () -> Unit = {},
     onOpenAiCam: () -> Unit = {},
     onOpenSettings: () -> Unit
@@ -955,8 +980,14 @@ fun TopHudBar(
                             )
                     )
                 }
+                val hudTag = when (launcherIdentity.uppercase()) {
+                    "ARC_REACTOR" -> "ARC REACTOR CORE • MARK VII"
+                    "MIDNIGHT" -> "MIDNIGHT STEALTH • MARK VII"
+                    "CYBER" -> "CYBER GRID • MARK VII"
+                    else -> "A.I. SYSTEM • MARK VII"
+                }
                 Text(
-                    text = "A.I. SYSTEM • MARK VII",
+                    text = hudTag,
                     color = JarvisTextDim,
                     fontSize = 8.5.sp,
                     fontFamily = FontFamily.Monospace,

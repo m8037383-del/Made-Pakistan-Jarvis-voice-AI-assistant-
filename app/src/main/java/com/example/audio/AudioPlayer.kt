@@ -392,8 +392,12 @@ class AudioPlayer(
      * 4. Drives real-time animated waveform during speech.
      */
     fun speakResponse(text: String, coroutineScope: CoroutineScope? = null) {
-        stopPlayback()
-        if (text.isBlank() || !isVoiceOutputEnabled) return
+        stopPlayback(notifyFinished = false)
+        if (text.isBlank() || !isVoiceOutputEnabled) {
+            onPlaybackFinished()
+            onAmplitude(0f)
+            return
+        }
 
         val targetLang = when {
             currentLanguageCode.equals("auto", ignoreCase = true) -> detectLanguage(text)
@@ -405,10 +409,13 @@ class AudioPlayer(
         }
         applyTtsLanguage(targetLang)
 
-        if (isTtsInitialized) {
+        if (isTtsInitialized && tts != null) {
             val params = android.os.Bundle()
             params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, speechVolume)
             val utteranceId = "JARVIS_${System.currentTimeMillis()}"
+
+            isPlaying = true
+            onPlaybackStarted()
 
             // Start simulated amplitude waveform during TTS speaking
             coroutineScope?.let { scope ->
@@ -423,16 +430,30 @@ class AudioPlayer(
                 }
             }
 
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+            val speakResult = try {
+                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId) ?: TextToSpeech.ERROR
+            } catch (e: Exception) {
+                Log.w(tag, "TTS speak exception: ${e.message}")
+                TextToSpeech.ERROR
+            }
+            if (speakResult == TextToSpeech.ERROR) {
+                isPlaying = false
+                ttsAmplitudeJob?.cancel()
+                ttsAmplitudeJob = null
+                onPlaybackFinished()
+                onAmplitude(0f)
+            }
         } else {
             Log.w(tag, "TTS not ready yet")
+            onPlaybackFinished()
+            onAmplitude(0f)
         }
     }
 
     /**
      * Barge-in / Interrupt: Stops all audio immediately, flushes queues, and resets hardware.
      */
-    fun stopPlayback() {
+    fun stopPlayback(notifyFinished: Boolean = true) {
         isPlaying = false
         audioQueue.clear()
         playbackJob?.cancel()
@@ -461,7 +482,9 @@ class AudioPlayer(
             Log.e(tag, "Error stopping TTS: ${e.message}")
         }
 
-        onPlaybackFinished()
+        if (notifyFinished) {
+            onPlaybackFinished()
+        }
         onAmplitude(0f)
     }
 

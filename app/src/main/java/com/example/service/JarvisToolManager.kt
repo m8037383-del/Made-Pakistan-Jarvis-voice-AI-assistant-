@@ -865,12 +865,16 @@ class JarvisToolManager(
                 return ToolExecutionResult(spokenConfirmation = spoken, displayMessage = "Opened Spotify", actionType = "APP_LAUNCH")
             }
 
-            appName.contains("tiktok") || appName.contains("tik tok") || appName.contains("talk") || appName.contains("टिकटॉक") || appName.contains("ٹک ٹاک") || appName.contains("that talk") -> {
+            appName.contains("tiktok") || appName.contains("tik tok") || appName.contains("टिकटॉक") || appName.contains("ٹک ٹاک") -> {
                 val intent = pm.getLaunchIntentForPackage("com.zhiliaoapp.musically")
                     ?: pm.getLaunchIntentForPackage("com.ss.android.ugc.trill")
                 if (intent != null) {
                     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(intent)
+                    try {
+                        context.startActivity(intent)
+                    } catch (_: Exception) {
+                        openUrl("https://www.tiktok.com")
+                    }
                 } else {
                     openUrl("https://www.tiktok.com")
                 }
@@ -1225,16 +1229,22 @@ class JarvisToolManager(
         }
     }
 
-    private fun openUrl(url: String) {
-        val fixedUrl = if (!url.startsWith("http://") && !url.startsWith("https://")) {
-            "https://$url"
+    fun openUrl(url: String) {
+        val trimmed = url.trim()
+        if (trimmed.isBlank()) return
+        val fixedUrl = if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+            "https://$trimmed"
         } else {
-            url
+            trimmed
         }
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(fixedUrl)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
+        try {
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            Log.w(tag, "Unable to open URL $fixedUrl: ${e.message}")
+        }
     }
 
     /**

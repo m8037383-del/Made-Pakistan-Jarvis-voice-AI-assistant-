@@ -1273,6 +1273,188 @@ class ExampleRobolectricTest {
         assertEquals("Focus on remote jobs only", capturedDirection)
         assertEquals(com.example.service.DeepResearchStyle.COMPREHENSIVE.id, capturedStyle)
     }
+
+    @Test
+    fun `test AudioPlayer invokes onPlaybackFinished when muted and WakeWordDetector pauses cleanly`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var finishedCalled = false
+        val player = com.example.audio.AudioPlayer(
+            context = context,
+            onPlaybackFinished = { finishedCalled = true }
+        )
+        player.isVoiceOutputEnabled = false
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main)
+        player.speakResponse("System check complete", scope)
+        assertTrue(finishedCalled)
+        player.release()
+
+        var spotterActive: Boolean? = null
+        val detector = com.example.audio.WakeWordDetector(
+            context = context,
+            onWakeWordDetected = { _, _ -> },
+            onSpotterStateChanged = { active -> spotterActive = active }
+        )
+        detector.pauseSpotting()
+        detector.resumeSpotting()
+        detector.stopSpotting()
+        assertFalse(spotterActive == true)
+    }
+
+    @Test
+    fun `test CustomCommandEntity matches and executes via ActionOrchestrationEngine`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val db = JarvisDatabase.getInstance(app)
+        val toolManager = JarvisToolManager(app)
+        val engine = ActionOrchestrationEngine(app, toolManager)
+
+        val customCmd = CustomCommandEntity(
+            triggerPhrase = "open my portfolio portal",
+            targetUrl = "https://example.org",
+            description = "Portfolio launch"
+        )
+        db.customCommandDao().insertCommand(customCmd)
+        val saved = db.customCommandDao().getCommandList().first { it.triggerPhrase == "open my portfolio portal" }
+        try {
+            assertTrue(engine.canHandleOrCustomLocally("Hey Jarvis, open my portfolio portal"))
+            val result = engine.orchestrateCommand("open my portfolio portal", "en")
+            assertEquals("CUSTOM_COMMAND", result.actionType)
+            assertTrue(result.displayMessage.contains("example.org"))
+
+            val directResult = engine.executeCustomCommand(saved, "en")
+            assertEquals("CUSTOM_COMMAND", directResult.actionType)
+        } finally {
+            db.customCommandDao().deleteCommand(saved)
+        }
+    }
+
+    @Test
+    fun `test superpowers #31-#80 route accurately without keyword hijacking or over-splitting`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val engine = ActionOrchestrationEngine(app, JarvisToolManager(app))
+
+        val expectations = listOf(
+            "convert 100 USD to PKR" to "currency_converter",
+            "convert 50 miles to km" to "unit_converter",
+            "what is the time in New York right now" to "world_clock_timezone",
+            "draft an email regarding project milestones" to "compose_email_draft",
+            "debug ConcurrentModificationException in list" to "ai_code_debugger",
+            "estimate calories in Chicken Biryani" to "nutrition_calorie_estimator",
+            "start pushups workout 15 reps" to "fitness_workout_coach",
+            "log 250 ml water intake" to "hydration_water_tracker",
+            "track flight EK600" to "flight_status_tracker",
+            "track package shipment" to "package_courier_tracker",
+            "check room noise in decibels" to "ambient_decibel_meter",
+            "play rain white noise for sleep" to "sleep_white_noise",
+            "generate wifi qr code for guests" to "share_wifi_qr",
+            "analyze reading time for this text" to "speed_reading_streamer",
+            "polish my message tone to professional" to "grammar_tone_enhancer",
+            "mark habit complete for today" to "habit_streak_tracker",
+            "split 5000 bill across 4 people with 10 percent tip" to "bill_tip_splitter",
+            "create packing list for business trip" to "travel_packing_checklist",
+            "activate teleprompter mode for keynote" to "voice_teleprompter",
+            "how to pronounce good morning in spanish" to "language_pronunciation_tutor",
+            "remember my car parking location basement 2" to "car_parking_reminder",
+            "log expense 2500 for petrol" to "expense_budget_logger",
+            "quiz me with a flashcard" to "flashcard_quiz_mode",
+            "what is a substitute for buttermilk in baking" to "recipe_cooking_finder",
+            "show emergency medical card" to "emergency_medical_card",
+            "summarize quantum computing breakthrough" to "text_tldr_summarizer",
+            "generate meeting minutes for sprint planning" to "meeting_minutes_generator",
+            "turn on night light eye comfort" to "dark_mode_eye_shield",
+            "open mobile hotspot controls" to "device_hotspot_toggle",
+            "bookmark podcast episode at 1 hour 24 minutes" to "podcast_audiobook_bookmark",
+            "how often should i water my monstera plant" to "plant_care_reminder",
+            "log pet feeding for Buddy" to "pet_care_logger",
+            "check digital wellbeing and screen time" to "screen_time_advisor",
+            "give me daily motivational quote" to "daily_motivation_quote",
+            "start countdown for New Year" to "event_countdown_tracker",
+            "speed dial call to Home" to "speed_dial_direct_call",
+            "turn on ambient cyan mood lamp" to "color_mood_lamp",
+            "what is the current moon phase and astronomy intel" to "astronomy_sky_intel",
+            "find rhymes for the word bright" to "rhyme_lyric_assistant",
+            "check bluetooth earbuds battery" to "bluetooth_device_battery",
+            "what is the latest Bitcoin market price" to "crypto_stock_ticker",
+            "mute all device sound" to "mute_all_audio",
+            "open airplane mode controls" to "airplane_mode_assistant",
+            "define intelligence and give synonyms" to "lookup_dictionary"
+        )
+
+        for ((prompt, expectedTool) in expectations) {
+            assertTrue("Should handle locally: $prompt", engine.canHandleLocally(prompt))
+            val res = engine.orchestrateCommand(prompt, "en")
+            assertTrue(
+                "Prompt '$prompt' executed ${res.executedTools} instead of $expectedTool (action=${res.actionType})",
+                res.executedTools.contains(expectedTool)
+            )
+        }
+    }
+
+    @Test
+    fun `test QuickDirectivesGrid, ControlsDeck, and AmoledMapSheet render and trigger actions`() {
+        var voiceClicked = false
+        var neuralClicked = false
+        var mapClicked = false
+        var auraClicked = false
+        var submittedCmd = ""
+
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    QuickDirectivesGrid(
+                        isVoiceActive = false,
+                        onToggleVoiceMode = { voiceClicked = true },
+                        onOpenNeuralLens = { neuralClicked = true },
+                        onOpenAmoledMap = { mapClicked = true },
+                        onOpenAuraControl = { auraClicked = true },
+                        onOpenDeepResearch = {},
+                        onOpenProductHunter = {},
+                        onOpenSuperpowers = {}
+                    )
+                    com.example.ui.components.ControlsDeck(
+                        status = com.example.ui.AssistantStatus.READY,
+                        isSpeaking = false,
+                        isMuted = false,
+                        isVoiceOutputEnabled = true,
+                        selectedLanguage = "en",
+                        onToggleLive = {},
+                        onStopSpeaking = {},
+                        onToggleMute = {},
+                        onToggleVoiceOutput = {},
+                        onLanguageSelected = {},
+                        onQuickCommand = { cmd -> submittedCmd = cmd }
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("directive_card_voice_mode").performClick()
+        composeTestRule.onNodeWithTag("directive_card_neural_lens").performClick()
+        composeTestRule.onNodeWithTag("directive_card_amoled_map").performClick()
+        composeTestRule.onNodeWithTag("directive_card_aura_control").performClick()
+        assertTrue(voiceClicked && neuralClicked && mapClicked && auraClicked)
+
+        composeTestRule.onNodeWithTag("text_command_input").performScrollTo().performTextInput("convert 50 miles to km")
+        composeTestRule.onNodeWithTag("send_command_button").performScrollTo().performClick()
+        assertEquals("convert 50 miles to km", submittedCmd)
+    }
+
+    @Test
+    fun `test AmoledMapSheet displays city radar search and close controls`() {
+        var closed = false
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                com.example.ui.components.AmoledMapSheet(
+                    onTriggerVoiceWeather = {},
+                    onDismiss = { closed = true }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("amoled_map_sheet").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("amoled_map_city_input").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("amoled_map_close_button").performClick()
+        assertTrue(closed)
+    }
 }
 
 

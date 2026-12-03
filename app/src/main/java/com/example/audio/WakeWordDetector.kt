@@ -39,6 +39,7 @@ class WakeWordDetector(
 
     private var restartAttempts = 0
     private var lastDetectionTime = 0L
+    private var pendingRestartRunnable: Runnable? = null
 
     companion object {
         // Known phonetic variants and multilingual wake words
@@ -111,10 +112,15 @@ class WakeWordDetector(
      * Temporarily pause spotting (e.g. while JARVIS is actively in a session or speaking).
      */
     fun pauseSpotting() {
-        if (!isSpotting) return
+        pendingRestartRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingRestartRunnable = null
+        val wasSpotting = isSpotting
         isPaused = true
+        isSpotting = false
         stopInternal()
-        onSpotterStateChanged(false)
+        if (wasSpotting) {
+            onSpotterStateChanged(false)
+        }
         Log.d(tag, "WakeWord spotting paused")
     }
 
@@ -124,17 +130,22 @@ class WakeWordDetector(
     fun resumeSpotting() {
         if (!isEnabled) return
         isPaused = false
-        mainHandler.postDelayed({
-            if (isEnabled && !isSpotting) {
+        pendingRestartRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable {
+            if (isEnabled && !isPaused && !isSpotting) {
                 startSpotting()
             }
-        }, 500)
+        }
+        pendingRestartRunnable = r
+        mainHandler.postDelayed(r, 450)
     }
 
     /**
      * Permanently stop spotting.
      */
     fun stopSpotting() {
+        pendingRestartRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingRestartRunnable = null
         isPaused = false
         isSpotting = false
         stopInternal()
@@ -143,6 +154,7 @@ class WakeWordDetector(
     }
 
     private fun stopInternal() {
+        isSpotting = false
         try {
             speechRecognizer?.stopListening()
             speechRecognizer?.cancel()
@@ -251,17 +263,22 @@ class WakeWordDetector(
         }
     }
 
-    private fun restartSpotter() {
+    private fun restartSpotter(delayMs: Long = 300L) {
         if (!isEnabled || isPaused) return
-        mainHandler.postDelayed({
+        pendingRestartRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable {
             if (isEnabled && !isPaused) {
                 startSpotting()
             }
-        }, 300)
+        }
+        pendingRestartRunnable = r
+        mainHandler.postDelayed(r, delayMs)
     }
 
     private fun createSpotterListener() = object : RecognitionListener {
-        override fun onReadyForSpeech(params: Bundle?) {}
+        override fun onReadyForSpeech(params: Bundle?) {
+            restartAttempts = 0
+        }
 
         override fun onBeginningOfSpeech() {}
 
@@ -272,24 +289,26 @@ class WakeWordDetector(
         override fun onEndOfSpeech() {}
 
         override fun onError(error: Int) {
+            isSpotting = false
             // Expected timeout codes when user hasn't said wake word yet
             when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH,
                 SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
                     // Normal idle timeout in spotter loop; smoothly restart
-                    restartSpotter()
+                    restartSpotter(300L)
                 }
                 SpeechRecognizer.ERROR_AUDIO,
                 SpeechRecognizer.ERROR_CLIENT,
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
                 SpeechRecognizer.ERROR_NETWORK,
                 SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> {
                     // Back off slightly on transient errors
                     restartAttempts++
-                    val delayMs = if (restartAttempts > 3) 2000L else 500L
-                    mainHandler.postDelayed({ restartSpotter() }, delayMs)
+                    val delayMs = if (restartAttempts > 3) 2000L else 600L
+                    restartSpotter(delayMs)
                 }
                 else -> {
-                    restartSpotter()
+                    restartSpotter(500L)
                 }
             }
         }

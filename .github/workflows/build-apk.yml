@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - master
   workflow_dispatch:
 
 permissions:
@@ -37,6 +38,18 @@ jobs:
             exit 1
           fi
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 36.1 and accept licenses
+        run: |
+          SDK_MANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDK_MANAGER" ]; then
+            SDK_MANAGER="$(command -v sdkmanager)"
+          fi
+          yes | "$SDK_MANAGER" --licenses > /dev/null || true
+          "$SDK_MANAGER" "platforms;android-36.1" "build-tools;36.0.0" || "$SDK_MANAGER" "platforms;android-36" "build-tools;36.0.0"
+
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -66,7 +79,7 @@ jobs:
           echo "Debug keystore verified successfully."
 
       - name: Build the debug APK
-        run: gradle :app:assembleDebug --stacktrace --no-daemon
+        run: gradle :app:assembleDebug --stacktrace --no-daemon --no-configuration-cache
 
       - name: Verify APK
         run: |
@@ -131,6 +144,9 @@ jobs:
           esac
 
           RELEASE_TAG="debug-apk-build-${{ github.run_number }}-${{ github.run_attempt }}"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            RELEASE_TAG="${RELEASE_TAG}-$(date +%s)"
+          fi
           RELEASE_TITLE="Debug APK Build #${{ github.run_number }}"
 
           cat << 'EOF' > release_notes.md

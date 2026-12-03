@@ -7,8 +7,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -46,6 +48,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.JarvisCardBg
@@ -91,9 +94,11 @@ fun QuickDirectivesGrid(
             .padding(horizontal = 14.dp)
             .testTag("quick_directives_grid")
     ) {
-        // 4 Main Feature Cards (2x2 Grid)
+        // 4 Main Feature Cards (2x2 Grid with uniform row heights)
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Max),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             DirectiveCard(
@@ -103,7 +108,9 @@ fun QuickDirectivesGrid(
                 iconColor = if (isVoiceActive) Color(0xFF00E676) else JarvisCyan,
                 badgeText = if (isVoiceActive) "LIVE" else null,
                 onClick = onToggleVoiceMode,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
             )
             DirectiveCard(
                 title = "Neural Lens",
@@ -112,14 +119,18 @@ fun QuickDirectivesGrid(
                 iconColor = Color(0xFFFF5252),
                 badgeText = "VISION",
                 onClick = onOpenNeuralLens,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
             )
         }
 
         Spacer(modifier = Modifier.height(10.dp))
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Max),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             DirectiveCard(
@@ -129,7 +140,9 @@ fun QuickDirectivesGrid(
                 iconColor = JarvisGold,
                 badgeText = "RADAR",
                 onClick = onOpenAmoledMap,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
             )
             DirectiveCard(
                 title = "Aura Control",
@@ -138,7 +151,9 @@ fun QuickDirectivesGrid(
                 iconColor = JarvisPurple,
                 badgeText = "AURA",
                 onClick = onOpenAuraControl,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
             )
         }
 
@@ -439,13 +454,17 @@ private fun DirectiveCard(
                 color = JarvisTextPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
                 color = JarvisTextSecondary,
-                fontSize = 11.sp
+                fontSize = 11.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

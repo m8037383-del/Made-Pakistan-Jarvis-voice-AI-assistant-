@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class AssistantStatus {
     READY,
@@ -383,6 +384,11 @@ class JarvisViewModel(
             onPlaybackStarted = {
                 _uiState.update { it.copy(isSpeaking = true, status = AssistantStatus.SPEAKING) }
                 audioRecorder?.isAssistantSpeaking = true
+                if (_uiState.value.isConversationActive) {
+                    viewModelScope.launch(Dispatchers.Main) {
+                        speechRecognizerHelper?.stopListening()
+                    }
+                }
             },
             onPlaybackFinished = {
                 _uiState.update { it.copy(isSpeaking = false) }
@@ -845,7 +851,7 @@ class JarvisViewModel(
         viewModelScope.launch {
 
             // 1. Direct local task execution via ActionOrchestrationEngine (Instant, Verified, Offline-Safe)
-            if (orchestrationEngine.canHandleLocally(prompt)) {
+            if (orchestrationEngine.canHandleOrCustomLocally(prompt)) {
                 val orchResult = orchestrationEngine.orchestrateCommand(prompt, currentLang)
 
                 applyOrchestrationResult(orchResult, prompt)
@@ -858,7 +864,9 @@ class JarvisViewModel(
                 val finalMessages = _uiState.value.messages + modelMsg
                 _uiState.update {
                     it.copy(
-                        status = AssistantStatus.SPEAKING,
+                        status = if (it.isVoiceOutputEnabled) AssistantStatus.SPEAKING
+                        else if (it.isConversationActive) AssistantStatus.LISTENING
+                        else AssistantStatus.READY,
                         messages = finalMessages
                     )
                 }
@@ -922,7 +930,9 @@ class JarvisViewModel(
                 val finalMessages = _uiState.value.messages + modelMsg
                 _uiState.update {
                     it.copy(
-                        status = AssistantStatus.SPEAKING,
+                        status = if (it.isVoiceOutputEnabled) AssistantStatus.SPEAKING
+                        else if (it.isConversationActive) AssistantStatus.LISTENING
+                        else AssistantStatus.READY,
                         errorMessage = null,
                         messages = finalMessages
                     )
@@ -1902,8 +1912,25 @@ class JarvisViewModel(
 
     fun testCustomCommand(command: CustomCommandEntity) {
         viewModelScope.launch(Dispatchers.IO) {
-            val res = toolManager.executeTool(command.triggerPhrase, emptyMap(), _uiState.value.selectedLanguage)
-            audioPlayer?.speakResponse(res.spokenConfirmation, viewModelScope)
+            val lang = _uiState.value.selectedLanguage
+            val orchResult = orchestrationEngine.executeCustomCommand(command, lang)
+            withContext(Dispatchers.Main) {
+                applyOrchestrationResult(orchResult, command.triggerPhrase)
+                val modelMsg = ChatMessageItem(
+                    role = "model",
+                    text = orchResult.spokenConfirmation,
+                    actionBadge = orchResult.displayMessage
+                )
+                _uiState.update {
+                    it.copy(
+                        status = if (it.isVoiceOutputEnabled) AssistantStatus.SPEAKING else AssistantStatus.READY,
+                        messages = it.messages + modelMsg
+                    )
+                }
+                persistNewMessage(modelMsg)
+                audioPlayer?.setLanguage(lang)
+                audioPlayer?.speakResponse(orchResult.spokenConfirmation, viewModelScope)
+            }
         }
     }
 

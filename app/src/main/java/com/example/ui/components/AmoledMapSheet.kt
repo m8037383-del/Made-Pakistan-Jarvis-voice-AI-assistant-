@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,19 +28,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,8 +62,19 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import kotlin.math.roundToInt
 import com.example.ui.AssistantStatus
 import com.example.ui.theme.JarvisCardBg
 import com.example.ui.theme.JarvisCardBorder
@@ -75,11 +94,14 @@ fun AmoledMapSheet(
     onTriggerVoiceWeather: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    BackHandler { onDismiss() }
+
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var selectedCity by remember { mutableStateOf("New Delhi, IN") }
     var temperature by remember { mutableStateOf("78°F / 25°C") }
     var condition by remember { mutableStateOf("Clear Sky • Radar Normal") }
+    var customCityQuery by remember { mutableStateOf("") }
 
     val cities = listOf(
         Triple("New Delhi, IN", "78°F / 25°C", "Sunny & Clear • Radar Normal"),
@@ -88,6 +110,14 @@ fun AmoledMapSheet(
         Triple("London, UK", "59°F / 15°C", "Overcast • Rain Radar Active"),
         Triple("Tokyo, JP", "65°F / 18°C", "Mild Breeze • Radar Clear")
     )
+
+    LaunchedEffect(selectedCity) {
+        val live = fetchCityWeatherLive(selectedCity)
+        if (live != null) {
+            temperature = live.first
+            condition = live.second
+        }
+    }
 
     val infiniteTransition = rememberInfiniteTransition(label = "radar_sweep")
     val sweepRadius by infiniteTransition.animateFloat(
@@ -220,6 +250,76 @@ fun AmoledMapSheet(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
+
+            // Custom City Radar Search Input
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = customCityQuery,
+                    onValueChange = { customCityQuery = it },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 52.dp)
+                        .testTag("amoled_map_city_input"),
+                    placeholder = {
+                        Text(
+                            text = "Search any city (e.g. Karachi, Dubai)…",
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = JarvisTextDim
+                        )
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = JarvisCardBg,
+                        unfocusedContainerColor = JarvisCardBg,
+                        focusedBorderColor = JarvisCyan,
+                        unfocusedBorderColor = JarvisCardBorder,
+                        focusedTextColor = JarvisTextPrimary,
+                        unfocusedTextColor = JarvisTextPrimary
+                    ),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            if (customCityQuery.isNotBlank()) {
+                                val target = customCityQuery.trim()
+                                selectedCity = target
+                                condition = "Scanning Open-Meteo Radar…"
+                                customCityQuery = ""
+                            }
+                        }
+                    )
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                IconButton(
+                    onClick = {
+                        if (customCityQuery.isNotBlank()) {
+                            val target = customCityQuery.trim()
+                            selectedCity = target
+                            condition = "Scanning Open-Meteo Radar…"
+                            customCityQuery = ""
+                        }
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(JarvisCyan.copy(alpha = 0.18f))
+                        .border(1.dp, JarvisCyan.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                        .testTag("amoled_map_city_search_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search City Weather",
+                        tint = JarvisCyan
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
 
             // City Selection Filter Pills
             Row(
@@ -378,5 +478,46 @@ fun AmoledMapSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
         }
+    }
+}
+
+private suspend fun fetchCityWeatherLive(cityQuery: String): Pair<String, String>? = withContext(Dispatchers.IO) {
+    try {
+        val searchCity = cityQuery.substringBefore(",").trim().ifBlank { return@withContext null }
+        val encoded = URLEncoder.encode(searchCity, "UTF-8")
+        val geoConn = (URL("https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=1&format=json").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 3500
+            readTimeout = 3500
+        }
+        if (geoConn.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
+        val geoBody = BufferedReader(InputStreamReader(geoConn.inputStream)).use { it.readText() }
+        val results = JSONObject(geoBody).optJSONArray("results") ?: return@withContext null
+        if (results.length() == 0) return@withContext null
+        val first = results.getJSONObject(0)
+        val lat = first.getDouble("latitude")
+        val lon = first.getDouble("longitude")
+
+        val weatherConn = (URL("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current_weather=true").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 3500
+            readTimeout = 3500
+        }
+        if (weatherConn.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
+        val weatherBody = BufferedReader(InputStreamReader(weatherConn.inputStream)).use { it.readText() }
+        val current = JSONObject(weatherBody).getJSONObject("current_weather")
+        val tempC = current.getDouble("temperature").roundToInt()
+        val tempF = ((tempC * 9.0 / 5.0) + 32.0).roundToInt()
+        val wind = current.optDouble("windspeed", 0.0).roundToInt()
+        val code = current.optInt("weathercode", 0)
+        val sky = when {
+            code == 0 -> "Clear Sky"
+            code in 1..3 -> "Partly Cloudy"
+            code in 45..48 -> "Fog / Haze"
+            code in 51..67 || code in 80..82 -> "Rain Radar Active"
+            code >= 95 -> "Storm Alert"
+            else -> "Live Telemetry"
+        }
+        "${tempF}°F / ${tempC}°C" to "$sky • Wind ${wind} km/h"
+    } catch (_: Exception) {
+        null
     }
 }

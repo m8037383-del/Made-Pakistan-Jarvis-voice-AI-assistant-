@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,6 +61,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.AssistantStatus
@@ -113,6 +115,7 @@ fun ControlsDeck(
             // Language Selector: Auto, English, Urdu, Punjabi, Hindi
             Row(
                 modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
                     .clip(RoundedCornerShape(20.dp))
                     .background(JarvisCardBg)
                     .border(1.dp, JarvisCardBorder, RoundedCornerShape(20.dp))
@@ -193,7 +196,7 @@ fun ControlsDeck(
                 onValueChange = { textInput = it },
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp)
+                    .heightIn(min = 54.dp)
                     .testTag("text_command_input"),
                 placeholder = {
                     Text(
@@ -202,7 +205,9 @@ fun ControlsDeck(
                             "ur" -> "جاروس سے پوچھیں… (مثلاً خبریں ریسرچ کرو)"
                             else -> "Ask JARVIS anything… (e.g. Deep research, weather)"
                         },
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         color = JarvisTextDim
                     )
                 },

@@ -178,7 +178,16 @@ class SpeechRecognizerHelper(
 
             if (isRecoverable && isContinuousMode) {
                 Log.d(tag, "Speech recognition transient condition ($error). Silently auto-recovering.")
-                restartListeningWithDelay(400L)
+                if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT) {
+                    try {
+                        speechRecognizer?.cancel()
+                        speechRecognizer?.destroy()
+                    } catch (_: Exception) {
+                    } finally {
+                        speechRecognizer = null
+                    }
+                }
+                restartListeningWithDelay(if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 550L else 400L)
                 return
             }
 
@@ -207,19 +216,6 @@ class SpeechRecognizerHelper(
 
             val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
             val recognizedText = matches?.firstOrNull()?.trim()
-
-            // Strict Noise Gating: Ignore background murmurs, distant chatter, and TV audio
-            // Direct speaker speaking into phone reaches peak RMS > 0.24f. Background noise typically stays < 0.20f.
-            val isBackgroundChatter = peakRmsThisUtterance < 0.22f || 
-                (peakRmsThisUtterance < 0.28f && (recognizedText == null || recognizedText.length < 6))
-            
-            if (isBackgroundChatter) {
-                Log.d(tag, "Filtered out low-amplitude ambient background noise (peak: $peakRmsThisUtterance, text: '$recognizedText')")
-                if (isContinuousMode) {
-                    restartListeningWithDelay(300L)
-                }
-                return
-            }
 
             if (!recognizedText.isNullOrBlank()) {
                 onFinalResult(recognizedText)

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import com.example.data.JarvisDatabase
+import com.example.data.model.CustomCommandEntity
 import com.example.data.model.NoteEntity
 import com.example.data.model.ReminderEntity
 import kotlinx.coroutines.CoroutineScope
@@ -164,11 +165,10 @@ class ActionOrchestrationEngine(
     )
 
     /**
-     * Determines whether the given command can be executed locally as a task.
+     * Synchronous check for built-in local commands.
      */
     fun canHandleLocally(prompt: String): Boolean {
         val cleaned = cleanPrompt(prompt)
-        val lower = cleaned.lowercase()
 
         // Multi-step compound command indicator
         if (hasCompoundConnectors(cleaned)) {
@@ -177,6 +177,90 @@ class ActionOrchestrationEngine(
         }
 
         return canHandleSingleLocally(cleaned)
+    }
+
+    /**
+     * Checks both user-saved custom commands in Room and built-in local commands.
+     */
+    suspend fun canHandleOrCustomLocally(prompt: String): Boolean {
+        val cleaned = cleanPrompt(prompt)
+        if (findMatchingCustomCommand(cleaned) != null) return true
+        return canHandleLocally(prompt)
+    }
+
+    suspend fun findMatchingCustomCommand(cleanedPrompt: String): CustomCommandEntity? = withContext(Dispatchers.IO) {
+        val trimmed = cleanedPrompt.trim()
+        if (trimmed.isBlank()) return@withContext null
+        val commands = try {
+            db.customCommandDao().getCommandList()
+        } catch (e: Exception) {
+            Log.w(tag, "Failed to query custom commands: ${e.message}")
+            emptyList()
+        }
+        if (commands.isEmpty()) return@withContext null
+
+        val exactMatch = commands.firstOrNull {
+            it.triggerPhrase.trim().equals(trimmed, ignoreCase = true)
+        }
+        if (exactMatch != null) return@withContext exactMatch
+
+        commands
+            .filter { it.triggerPhrase.trim().length >= 3 }
+            .sortedByDescending { it.triggerPhrase.trim().length }
+            .firstOrNull { cmd ->
+                val trigger = cmd.triggerPhrase.trim()
+                val regex = Regex("(?<![a-zA-Z0-9])${Regex.escape(trigger)}(?![a-zA-Z0-9])", RegexOption.IGNORE_CASE)
+                regex.containsMatchIn(trimmed)
+            }
+    }
+
+    suspend fun executeCustomCommand(cmd: CustomCommandEntity, language: String): OrchestrationResult = withContext(Dispatchers.IO) {
+        val target = cmd.targetUrl.trim()
+        val isHindi = language.lowercase().startsWith("hi")
+        val isUrdu = language.lowercase().startsWith("ur") || language.lowercase().startsWith("pa")
+
+        val isWebOrDeepLink = target.startsWith("http://", ignoreCase = true) ||
+            target.startsWith("https://", ignoreCase = true) ||
+            target.startsWith("www.", ignoreCase = true) ||
+            "^[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}(/.*)?$".toRegex().matches(target) ||
+            target.contains("://")
+
+        if (isWebOrDeepLink) {
+            toolManager.openUrl(target)
+            val spoken = when {
+                isHindi -> "कस्टम कमांड '${cmd.triggerPhrase}' चलाई जा रही है।"
+                isUrdu -> "کسٹم کمانڈ '${cmd.triggerPhrase}' چلائی جا رہی ہے۔"
+                else -> "Executing custom command '${cmd.triggerPhrase}'."
+            }
+            val display = "CUSTOM COMMAND: ${cmd.triggerPhrase} → $target"
+            val stepRes = ToolExecutionResult(
+                spokenConfirmation = spoken,
+                displayMessage = display,
+                actionType = "CUSTOM_COMMAND"
+            )
+            return@withContext OrchestrationResult(
+                spokenConfirmation = spoken,
+                displayMessage = display,
+                actionType = "CUSTOM_COMMAND",
+                executedTools = listOf("custom_command"),
+                stepResults = listOf(stepRes)
+            )
+        }
+
+        if (target.isNotBlank() && canHandleLocally(target)) {
+            return@withContext orchestrateCommand(target, language)
+        }
+
+        val appTarget = target.ifBlank { cmd.triggerPhrase }
+        val res = toolManager.executeTool("open_any_app", mapOf("app_name" to appTarget), language)
+        OrchestrationResult(
+            spokenConfirmation = res.spokenConfirmation,
+            displayMessage = "CUSTOM COMMAND: ${cmd.triggerPhrase}",
+            actionType = "CUSTOM_COMMAND",
+            isError = res.isError,
+            executedTools = listOf("open_any_app"),
+            stepResults = listOf(res)
+        )
     }
 
     private fun canHandleSingleLocally(prompt: String): Boolean {
@@ -206,7 +290,11 @@ class ActionOrchestrationEngine(
             "ایمازون", "دراز", "علی ایکسپریس", "شاپنگ", "مارکیٹ", "ویب سائٹ سے", "ویب سائٹ پر لے جاؤ", "ویب سائٹ پر",
             "amazon", "daraz", "aliexpress", "shopping", "shop for", "find product", "search product", "find me a", "find me", "buy", "price of",
             "प्रोडक्ट", "खोजो", "सस्ता", "अमेज़न", "शॉपिंग", "दुकान", "खरीदना", "वेबसाइट पर ले जाओ"
-        ) && !lower.contains("netflix") && !lower.contains("youtube") && !lower.contains("video")) return true
+        ) && !containsAny(lower,
+            "netflix", "youtube", "video", "bitcoin", "ethereum", "crypto", "stock",
+            "market price", "quote", "rhyme", "rhymes", "substitute", "calories",
+            "wifi qr", "wi-fi qr", "earbuds", "bluetooth", "flight", "package", "parcel", "shipment"
+        )) return true
 
         // Flashlight / Torch
         if (containsAny(lower, "torch", "flashlight", "टॉर्च", "ٹارچ", "फ्लैशलाइट", "चराग")) return true
@@ -215,7 +303,7 @@ class ActionOrchestrationEngine(
         if (containsAny(lower, "battery", "बैटरी", "بیٹری", "चार्जिंग", "charging", "device status")) return true
 
         // Volume
-        if (containsAny(lower, "volume", "आवाज बढ़ा", "आवाज़ बढ़ा", "आवाज कम", "वॉल्यूम", "آواز تیز", "آواز کم", "والیوم", "mute", "unmute")) return true
+        if (containsAny(lower, "volume", "आवाज बढ़ा", "आवाज़ बढ़ा", "आवाज कम", "वॉल्यूम", "آواز تیز", "آواز کم", "والیوم", "mute", "unmute", "mute all", "silence all")) return true
 
         // App Launch
         if (lower.startsWith("open ") || lower.startsWith("launch ") ||
@@ -237,7 +325,7 @@ class ActionOrchestrationEngine(
             isMathExpression(prompt)) return true
 
         // Time / Date
-        if (containsAny(lower, "current time", "what time", "time is it", "समय क्या हुआ", "टाइम क्या है", "وقت کیا ہوا", "ٹائم کیا",
+        if (containsAny(lower, "current time", "what time", "time is it", "time in ", "world clock", "timezone", "समय क्या हुआ", "टाइम क्या है", "وقت کیا ہوا", "ٹائم کیا",
                 "current date", "what is the date", "today's date", "todays date", "तारीख क्या है", "आज की तारीख", "تاریخ کیا ہے")) return true
 
         // Weather / Location
@@ -254,7 +342,7 @@ class ActionOrchestrationEngine(
             (containsAny(lower, "python", "پائتھن", "पायथन") && containsAny(lower, "run", "start", "stop", "server", "app", "بناؤ", "چلاؤ", "بند", "बनाओ", "बंद"))) return true
 
         // Calling / Contact
-        if (lower.startsWith("call ") || containsAny(lower, "कॉल लगाओ", "कॉल करो", "फोन मिलाओ", "فون ملاؤ", "کال کرو", "کال لگاؤ", "dial")) return true
+        if (lower.startsWith("call ") || containsAny(lower, "कॉल लगाओ", "कॉल करो", "फोन मिलाओ", "فون ملاؤ", "کال کرو", "کال لگاؤ", "dial", "speed dial")) return true
 
         // Voice / Language / Feedback / Standby
         if (containsAny(lower, "voice gender", "female voice", "male voice", "زنانی آواز", "مردانہ آواز", "फीमेल वॉयस", "मेल वॉयस",
@@ -267,7 +355,7 @@ class ActionOrchestrationEngine(
         if (lower == "help" || lower == "help me" ||
             containsAny(lower, "who are you", "what can you do", "तुम कौन हो", "आप क्या कर सकते", "मदद करो", "مدد کرو", "کون ہو", "کیا کر سکتے")) return true
 
-        // Authentic JARVIS Superpowers
+        // Authentic JARVIS Superpowers (#1-#95)
         if (containsAny(lower,
             "wikipedia", "wiki", "ویکیپیڈیا", "विकिपीडिया", "open app", "ایپ کھولو", "ऐप खोलो",
             "protocol red", "red protocol", "stealth mode", "اسٹیلتھ موڈ", "پروٹوکول ریڈ", "प्रोटोकॉल रेड",
@@ -288,10 +376,10 @@ class ActionOrchestrationEngine(
             "qr code", "کیو آر", "क्यूआर", "dnd", "do not disturb", "focus mode", "ڈو ناٹ ڈسٹرب", "فوکس موڈ", "डू नॉट डिस्टर्ब",
             "polish", "rambler", "define", "meaning of", "مطلب بتاؤ", "کا معنی", "का अर्थ",
             "flip a coin", "toss coin", "toss a coin", "coin flip", "roll a dice", "roll dice", "سکہ اچھالو", "पासा",
-            "currency", "convert usd", "کرنسی", "करंसी", "generate password", "create password", "پاس ورڈ", "पासवर्ड",
-            "drink water", "water tracker", "hydration", "پانی پی لیا", "पानी पिया",
+            "currency", "convert usd", "کرنسی", "करंसी", "generate password", "create password", "secure password", "پاس ورڈ", "पासवर्ड",
+            "drink water", "water tracker", "hydration", "water intake", "log water", "پانی پی لیا", "पानी पिया",
             "pomodoro", "پومودورو", "पोमोडोरो", "clipboard", "کلپ بورڈ", "क्लिपबोर्ड",
-            "split bill", "tip calculator", "calculate tip", "بل تقسیم", "बिल बाटो",
+            "split bill", "tip calculator", "calculate tip", "bill", "بل تقسیم", "बिल बाटो",
             "box breathing", "سانس کی ورزش", "बॉक्स ब्रीदिंग",
             "summarize text", "tldr", "خلاصہ کرو", "sleep cycle", "نیند کا وقت", "स्लीप साइकिल",
             "siren", "emergency whistle", "سائرن", "सायरन", "diagnostic", "self check", "سسٹم چیک", "डायग्नोस्टिक",
@@ -313,8 +401,30 @@ class ActionOrchestrationEngine(
             "secure करो", "secure my site", "secure website", "security report", "report बनाओ", "رپورٹ بناؤ",
             "quick mode", "detail mode", "build mode", "termux mode", "auto mode",
             "add master rule", "master rule", "نیا اصول شامل", "नया नियम जोड़ो",
-            "privacy audit", "privacy status", "پرائیویسی آڈٹ", "प्राइवेसी ऑडिट"
+            "privacy audit", "privacy status", "پرائیویسی آڈٹ", "प्राइवेसी ऑडिट",
+            // Newly routed Superpowers #31-#80
+            "draft an email", "compose email", "write email", "email draft",
+            "debug", "calories", "nutrition", "workout", "pushups", "push-ups", "squats",
+            "track flight", "flight status", "flight radar", "track package", "track parcel", "courier", "shipment",
+            "decibel", "decibels", "room noise", "noise level", "sound meter",
+            "white noise", "binaural", "sleep sound", "rain noise",
+            "wifi qr", "wi-fi qr", "reading time", "speed read", "wpm",
+            "message tone", "grammar", "enhance tone", "polish my message",
+            "habit", "streak", "packing list", "packing checklist", "teleprompter",
+            "pronounce", "pronunciation", "car parking", "parking location", "parking pin",
+            "log expense", "expense log", "budget log", "flashcard", "quiz me", "trivia quiz",
+            "substitute for", "cooking substitute", "recipe substitute", "medical card", "ice card", "blood group",
+            "summarize ", "meeting minutes", "night light", "eye comfort", "night shield", "eye shield",
+            "hotspot", "tethering", "bookmark podcast", "audio bookmark", "podcast episode",
+            "plant care", "water my", "monstera", "pet feeding", "pet care", "log pet",
+            "digital wellbeing", "screen time", "motivational quote", "daily quote", "motivate me",
+            "countdown for", "event countdown", "mood lamp", "mood light", "moon phase", "astronomy",
+            "find rhymes", "rhymes for", "rhyme", "earbuds battery", "bluetooth battery", "bluetooth earbuds",
+            "bitcoin", "ethereum", "crypto", "market price", "mute all", "silence all", "master mute",
+            "airplane mode", "flight mode"
         )) return true
+
+        if (extractCurrencyRequest(prompt) != null || extractUnitConversionRequest(prompt) != null) return true
 
         if (lower == "stop" || lower == "रुको" || lower == "روکو") return true
 
@@ -478,6 +588,12 @@ class ActionOrchestrationEngine(
         isUrdu: Boolean
     ): OrchestrationResult {
         val lower = prompt.lowercase().trim()
+
+        // 0. User-Defined Custom Commands from Room DB
+        val customMatch = findMatchingCustomCommand(prompt)
+        if (customMatch != null) {
+            return executeCustomCommand(customMatch, language)
+        }
 
         // A. Deep Research & Multi-Angle Re-Research (Gemini Flash, No Google)
         if (isDeepResearchRequest(lower)) {
@@ -969,8 +1085,9 @@ class ActionOrchestrationEngine(
             )
         }
 
-        // 2. Battery & Device Status
-        if (containsAny(lower, "battery", "बैटरी", "بیٹری", "चार्जिंग", "charging", "device status")) {
+        // 2. Battery & Device Status (exclude Bluetooth peripherals, thermal health, and full diagnostic)
+        if (containsAny(lower, "battery", "बैटरी", "بیٹری", "चार्जिंग", "charging", "device status") &&
+            !containsAny(lower, "bluetooth", "earbud", "headset", "headphone", "speaker", "thermal", "battery health", "diagnostic")) {
             val toolRes = toolManager.getBatteryStatus(language)
             return OrchestrationResult(
                 spokenConfirmation = toolRes.spokenConfirmation,
@@ -981,8 +1098,9 @@ class ActionOrchestrationEngine(
             )
         }
 
-        // 3. Volume Adjustment
-        if (containsAny(lower, "volume", "आवाज", "आवाज़", "वॉल्यूम", "آواز", "والیوم", "mute", "unmute")) {
+        // 3. Volume Adjustment (exclude Master Universal Mute #78)
+        if (containsAny(lower, "volume", "आवाज", "आवाज़", "वॉल्यूम", "آواز", "والیوم", "mute", "unmute") &&
+            !containsAny(lower, "mute all", "silence all", "master mute")) {
             val direction = when {
                 containsAny(lower, "up", "बढ़ा", "increase", "raise", "تیز", "زیادہ") -> "up"
                 containsAny(lower, "down", "कम", "decrease", "lower", "آہستہ", "کم") -> "down"
@@ -999,8 +1117,9 @@ class ActionOrchestrationEngine(
             )
         }
 
-        // 4. Wi-Fi / Bluetooth / System Settings
-        if (containsAny(lower, "wifi", "wi-fi", "وائی فائی", "वाईफाई")) {
+        // 4. Wi-Fi / Bluetooth / System Settings (exclude Wi-Fi QR #46, Hotspot #63, Bluetooth Battery #76)
+        if (containsAny(lower, "wifi", "wi-fi", "وائی فائی", "वाईफाई") &&
+            !containsAny(lower, "wifi qr", "wi-fi qr", "qr code", "hotspot", "tethering")) {
             val toolRes = toolManager.openDeviceSetting("wifi", language)
             return OrchestrationResult(
                 spokenConfirmation = toolRes.spokenConfirmation,
@@ -1011,7 +1130,8 @@ class ActionOrchestrationEngine(
             )
         }
 
-        if (containsAny(lower, "bluetooth", "بلوٹوتھ", "ब्लूटूथ")) {
+        if (containsAny(lower, "bluetooth", "بلوٹوتھ", "ब्लूटूथ") &&
+            !containsAny(lower, "battery", "earbud", "headset", "headphone", "speaker", "بیٹری", "बैटरी")) {
             val toolRes = toolManager.openDeviceSetting("bluetooth", language)
             return OrchestrationResult(
                 spokenConfirmation = toolRes.spokenConfirmation,
@@ -1039,7 +1159,11 @@ class ActionOrchestrationEngine(
             "ایمازون", "دراز", "علی ایکسپریس", "شاپنگ", "مارکیٹ", "ویب سائٹ سے", "ویب سائٹ پر لے جاؤ", "ویب سائٹ پر",
             "amazon", "daraz", "aliexpress", "shopping", "shop for", "find product", "search product", "find me a", "find me ", "buy ", "price of",
             "प्रोडक्ट", "खोजो", "सस्ता", "अमेज़न", "शॉपिंग", "दुकान", "खरीदना", "वेबसाइट पर ले जाओ"
-        ) && !lower.contains("netflix") && !lower.contains("youtube") && !lower.contains("video")) {
+        ) && !containsAny(lower,
+            "netflix", "youtube", "video", "bitcoin", "ethereum", "crypto", "stock",
+            "market price", "quote", "rhyme", "rhymes", "substitute", "calories",
+            "wifi qr", "wi-fi qr", "earbuds", "bluetooth", "flight", "package", "parcel", "shipment"
+        )) {
 
             val targetStore = when {
                 containsAny(lower, "daraz", "دراز") -> "Daraz"
@@ -1243,7 +1367,8 @@ class ActionOrchestrationEngine(
             )
         }
 
-        if (containsAny(lower, "location", "मेरी लोकेशन", "میری لوکیشن", "where am i")) {
+        if (containsAny(lower, "location", "मेरी लोकेशन", "میری لوکیشن", "where am i") &&
+            !containsAny(lower, "parking", "car parking", "parking pin")) {
             val toolRes = toolManager.executeTool("get_location", emptyMap(), language)
             return OrchestrationResult(
                 spokenConfirmation = toolRes.spokenConfirmation,
@@ -1254,8 +1379,9 @@ class ActionOrchestrationEngine(
         }
 
         // 12. App Launching (YouTube, WhatsApp, Camera, Settings, Maps, Chrome, etc.)
-        if (lower.startsWith("open ") || lower.startsWith("launch ") ||
-            containsAny(lower, "खोलो", "खोल दो", "चलाओ", "کھولو", "کھول دو", "اوپن کر", "اوپن کرو")) {
+        if ((lower.startsWith("open ") || lower.startsWith("launch ") ||
+            containsAny(lower, "खोलो", "खोल दो", "चलाओ", "کھولو", "کھول دو", "اوپن کر", "اوپن کرو")) &&
+            !containsAny(lower, "hotspot", "tethering", "airplane mode", "flight mode", "night light", "eye comfort", "medical card", "mood lamp", "mood light")) {
             val rawApp = prompt.replaceFirst("(?i)^(open|launch)\\s+".toRegex(), "")
                 .replaceFirst("(?i)\\s*(खोलो|खोल दो|चलाओ|کھولو|کھول دو|اوپن کر دو|اوپن کرو|app open kar do)$".toRegex(), "")
                 .trim()
@@ -1344,7 +1470,8 @@ class ActionOrchestrationEngine(
         }
 
         // 18. Standby / Sleep / Wake up
-        if (containsAny(lower, "sleep", "so jao", "सो जाओ", "سو جاؤ", "stop listening")) {
+        if (containsAny(lower, "sleep", "so jao", "सो जाओ", "سو جاؤ", "stop listening") &&
+            !containsAny(lower, "white noise", "sleep cycle", "sleep sound", "rain noise", "binaural", "for sleep")) {
             val spoken = if (isHindi) "स्टैंडबाय मोड सक्रिय। जब भी ज़रूरत हो, टैप करें या 'Hey Jarvis' बोलें।" else "Standby mode activated. Tap the reactor or say 'Hey Jarvis' whenever you need me."
             return OrchestrationResult(spoken, "STANDBY", "STANDBY")
         }
@@ -1472,12 +1599,50 @@ class ActionOrchestrationEngine(
 
     private fun hasCompoundConnectors(prompt: String): Boolean {
         val lower = prompt.lowercase()
-        return containsAny(lower, " and then ", " then ", " और फिर ", " اور پھر ", " aur phr ", " aur phir ", " के बाद ", " and also ", " te pher ")
+        if (containsAny(lower, " and then ", " then ", " और फिर ", " اور پھر ", " aur phr ", " aur phir ", " के बाद ", " and also ", " te pher ")) {
+            return true
+        }
+        if (isNonCompoundSinglePhrase(lower)) return false
+        val weakParts = splitByWeakConnectors(prompt)
+        return weakParts.size > 1 && weakParts.all { canHandleSingleLocally(cleanPrompt(it)) }
+    }
+
+    private fun isNonCompoundSinglePhrase(lower: String): Boolean {
+        if (containsAny(lower, "aura control", "ऑरा कंट्रोल", "اورا کنٹرول") &&
+            containsAny(lower, "orb", "ऑर्ब", "آرب")) {
+            return true
+        }
+        return containsAny(
+            lower,
+            "define intelligence and give synonyms",
+            "digital wellbeing and screen time",
+            "moon phase and astronomy",
+            "give synonyms",
+            "weather and radar"
+        )
+    }
+
+    private fun splitByWeakConnectors(prompt: String): List<String> {
+        val weakRegex = "(?i)\\s+(?:and|aur|اور|और)\\s+".toRegex()
+        return prompt.split(weakRegex).map { it.trim() }.filter { it.isNotBlank() }
     }
 
     private fun splitCompoundCommand(prompt: String): List<String> {
-        val splitRegex = "(?i)\\s*(and then|aur phr|aur phir|اور پھر|और फिर|then|के बाद|te pher|\\band\\b|\\baur\\b|\\bاور\\b|\\bऔर\\b)\\s*".toRegex()
-        return prompt.split(splitRegex).map { it.trim() }.filter { it.isNotBlank() }
+        val strongRegex = "(?i)\\s*(and then|aur phr|aur phir|اور پھر|और फिर|then|के बाद|and also|te pher)\\s*".toRegex()
+        val strongParts = prompt.split(strongRegex).map { it.trim() }.filter { it.isNotBlank() }
+        val finalSteps = mutableListOf<String>()
+        for (part in strongParts) {
+            val partLower = part.lowercase()
+            if (!isNonCompoundSinglePhrase(partLower)) {
+                val weakParts = splitByWeakConnectors(part)
+                if (weakParts.size > 1 && weakParts.all { canHandleSingleLocally(cleanPrompt(it)) }) {
+                    finalSteps.addAll(weakParts)
+                    continue
+                }
+            }
+            finalSteps.add(part)
+        }
+        return finalSteps
     }
 
     private fun cleanPrompt(prompt: String): String {
@@ -1595,7 +1760,8 @@ class ActionOrchestrationEngine(
         }
 
         // 4. Volume Controller
-        if (containsAny(lower, "volume", "sound", "والیوم", "वॉल्यूम", "آواز تیز", "آواز کم")) {
+        if (containsAny(lower, "volume", "sound", "والیوم", "वॉल्यूम", "آواز تیز", "آواز کم") &&
+            !containsAny(lower, "mute all", "silence all", "master mute", "sound meter", "sleep sound")) {
             val numRegex = "\\d+".toRegex()
             val level = numRegex.find(lower)?.value?.toIntOrNull() ?: 70
             val action = if (lower.contains("mute") || lower.contains("بند")) "mute" else if (lower.contains("max") || lower.contains("فل")) "max" else if (lower.contains("up") || lower.contains("تیز") || lower.contains("बढ़ाओ")) "up" else if (lower.contains("down") || lower.contains("کم") || lower.contains("घटाओ")) "down" else "set"
@@ -1612,7 +1778,8 @@ class ActionOrchestrationEngine(
         }
 
         // 6. Wi-Fi & Bluetooth Controller
-        if (containsAny(lower, "wifi", "bluetooth", "وائی فائی", "بلوٹوتھ", "वाईफाई", "ब्लूटूथ")) {
+        if (containsAny(lower, "wifi", "bluetooth", "وائی فائی", "بلوٹوتھ", "वाईफाई", "ब्लूटूथ") &&
+            !containsAny(lower, "wifi qr", "wi-fi qr", "qr code", "earbuds", "headset", "headphone", "battery", "بیٹری", "बैटरी")) {
             val type = if (lower.contains("blue") || lower.contains("بلوٹوتھ") || lower.contains("ब्लूटूथ")) "bluetooth" else "wifi"
             val res = spManager.execute("toggle_wifi_bluetooth", mapOf("type" to type), language)
             if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("toggle_wifi_bluetooth"), stepResults = listOf(res))
@@ -1717,8 +1884,9 @@ class ActionOrchestrationEngine(
             if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("network_ip_inspector"), stepResults = listOf(res))
         }
 
-        // 22. Scientific Math Solver
-        if (containsAny(lower, "calculate", "math", "حساب", "जोड़ो", "गुणा") || (lower.contains("+") || lower.contains("*") || lower.contains("/"))) {
+        // 22. Scientific Math Solver (do not hijack URLs or non-math text)
+        if (containsAny(lower, "calculate", "math", "حساب", "जोड़ो", "गुणा") ||
+            (!lower.contains("http") && !lower.contains("://") && isMathExpression(prompt))) {
             val exp = prompt.replace("(?i)(calculate|what is|math|حساب|بتاؤ)".toRegex(), "").trim()
             if (exp.isNotBlank()) {
                 val res = spManager.execute("scientific_math_solver", mapOf("expression" to exp), language)
@@ -1734,7 +1902,8 @@ class ActionOrchestrationEngine(
         }
 
         // 24. Good Morning JARVIS Protocol
-        if (containsAny(lower, "good morning", "morning", "صبح بخیر", "शुभ प्रभात", "بریفنگ")) {
+        if (containsAny(lower, "good morning", "morning briefing", "صبح بخیر", "शुभ प्रभात", "بریفنگ") &&
+            !containsAny(lower, "pronounce", "pronunciation", "translate", "ترجمہ", "अनुवाद")) {
             val res = spManager.execute("morning_briefing", emptyMap(), language)
             if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("morning_briefing"), stepResults = listOf(res))
         }
@@ -1745,6 +1914,12 @@ class ActionOrchestrationEngine(
             val target = if (lower.contains("urdu") || lower.contains("اردو")) "urdu" else if (lower.contains("hindi") || lower.contains("हिंदी")) "hindi" else if (lower.contains("arabic") || lower.contains("عربی")) "arabic" else "english"
             val res = spManager.execute("translate_phrase", mapOf("text" to phrase, "target_language" to target), language)
             if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("translate_phrase"), stepResults = listOf(res))
+        }
+
+        // 46. Wi-Fi QR Code Sharer (must run BEFORE generic QR generator #26)
+        if (containsAny(lower, "wifi qr", "wi-fi qr")) {
+            val res = spManager.execute("share_wifi_qr", emptyMap(), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("share_wifi_qr"), stepResults = listOf(res))
         }
 
         // 26. QR Code Generator
@@ -1760,6 +1935,12 @@ class ActionOrchestrationEngine(
             if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("dnd_focus_mode"), stepResults = listOf(res))
         }
 
+        // 48. AI Grammar & Tone Enhancer (checked BEFORE #28 Rambler Polish)
+        if (containsAny(lower, "message tone", "grammar", "enhance tone", "polish my message", "polite tone", "tone to professional")) {
+            val res = spManager.execute("grammar_tone_enhancer", mapOf("text" to prompt), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("grammar_tone_enhancer"), stepResults = listOf(res))
+        }
+
         // 28. Rambler Speech Polisher
         if (containsAny(lower, "polish", "rambler", "میمو بناؤ", "نوٹ بناؤ") && lower.contains(" ")) {
             val text = prompt.substringAfter(" ").trim()
@@ -1769,7 +1950,7 @@ class ActionOrchestrationEngine(
 
         // 29. Dictionary
         if (containsAny(lower, "define ", "meaning of", "مطلب بتاؤ", "کا معنی", "का अर्थ")) {
-            val word = prompt.replace("(?i)(define|meaning of|what is|مطلب بتاؤ|کا معنی|का अर्थ)".toRegex(), "").trim()
+            val word = prompt.replace("(?i)(define|meaning of|what is|and give synonyms|مطلب بتاؤ|کا معنی|का अर्थ)".toRegex(), "").trim()
             val res = spManager.execute("lookup_dictionary", mapOf("word" to word), language)
             if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("lookup_dictionary"), stepResults = listOf(res))
         }
@@ -1781,26 +1962,107 @@ class ActionOrchestrationEngine(
         }
 
         // 31. Currency Converter
-        if (containsAny(lower, "currency", "convert usd", "کرنسی", "ڈالر", "روپے", "करंसी")) {
-            val res = spManager.execute("currency_converter", emptyMap(), language)
+        val currencyArgs = extractCurrencyRequest(prompt)
+        if (currencyArgs != null || containsAny(lower, "currency", "convert usd", "کرنسی", "करंसी")) {
+            val res = spManager.execute("currency_converter", currencyArgs ?: emptyMap(), language)
             if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("currency_converter"), stepResults = listOf(res))
         }
 
+        // 32. Unit & Metric Converter
+        val unitArgs = extractUnitConversionRequest(prompt)
+        if (unitArgs != null || containsAny(lower, "unit convert", "miles to km", "kg to pounds", "celsius to fahrenheit")) {
+            val res = spManager.execute("unit_converter", unitArgs ?: emptyMap(), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("unit_converter"), stepResults = listOf(res))
+        }
+
+        // 33. World Clock & Timezone Explorer
+        if (containsAny(lower, "time in ", "timezone", "world clock")) {
+            val city = prompt.substringAfter("time in ", "")
+                .replace("(?i)(right now|currently|today|\\?)".toRegex(), "")
+                .trim()
+                .ifBlank { "New York" }
+            val res = spManager.execute("world_clock_timezone", mapOf("city" to city), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("world_clock_timezone"), stepResults = listOf(res))
+        }
+
         // 34. Password Generator
-        if (containsAny(lower, "generate password", "create password", "password", "پاس ورڈ", "पासवर्ड")) {
+        if (containsAny(lower, "generate password", "create password", "secure password", "password", "پاس ورڈ", "पासवर्ड")) {
             val res = spManager.execute("generate_secure_password", emptyMap(), language)
             if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("generate_secure_password"), stepResults = listOf(res))
         }
 
+        // 35. AI Email Draft Composer
+        if (containsAny(lower, "draft an email", "compose email", "write email", "email draft")) {
+            val subject = prompt.replaceFirst("(?i)^.*?(?:regarding|about|for)\\s+".toRegex(), "").trim().ifBlank { "Project Update" }
+            val res = spManager.execute("compose_email_draft", mapOf("subject" to subject), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("compose_email_draft"), stepResults = listOf(res))
+        }
+
+        // 36. AI Code Explainer & Debugger
+        if (containsAny(lower, "debug")) {
+            val res = spManager.execute("ai_code_debugger", mapOf("snippet" to prompt), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("ai_code_debugger"), stepResults = listOf(res))
+        }
+
+        // 37. Nutrition & Calorie Estimator
+        if (containsAny(lower, "calories", "nutrition")) {
+            val food = prompt.replaceFirst("(?i)^.*?(?:in|for|of)\\s+".toRegex(), "").trim().ifBlank { "Chicken Biryani" }
+            val res = spManager.execute("nutrition_calorie_estimator", mapOf("food" to food), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("nutrition_calorie_estimator"), stepResults = listOf(res))
+        }
+
+        // 38. Workout & Fitness Reps Coach
+        if (containsAny(lower, "workout", "pushups", "push-ups", "squats")) {
+            val reps = "(\\d+)".toRegex().find(lower)?.groupValues?.get(1)?.toIntOrNull() ?: 15
+            val exercise = if (lower.contains("squat")) "Squats" else "Push-ups"
+            val res = spManager.execute("fitness_workout_coach", mapOf("exercise" to exercise, "reps" to reps), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("fitness_workout_coach"), stepResults = listOf(res))
+        }
+
+        // 65. Plant Care (checked BEFORE #39 Hydration so "water my monstera plant" routes to Plant Care)
+        if (containsAny(lower, "plant care", "water my", "monstera") || (lower.contains("water") && lower.contains("plant"))) {
+            val plant = if (lower.contains("monstera")) "Monstera" else "Indoor Plant"
+            val res = spManager.execute("plant_care_reminder", mapOf("plant" to plant), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("plant_care_reminder"), stepResults = listOf(res))
+        }
+
         // 39. Water Hydration
-        if (containsAny(lower, "drink water", "water tracker", "hydration", "پانی پی لیا", "पानी पिया")) {
-            val res = spManager.execute("hydration_water_tracker", emptyMap(), language)
+        if (containsAny(lower, "drink water", "water tracker", "hydration", "water intake", "log water", "پانی پی لیا", "पानी पिया")) {
+            val ml = "(\\d+)".toRegex().find(lower)?.groupValues?.get(1)?.toIntOrNull() ?: 250
+            val res = spManager.execute("hydration_water_tracker", mapOf("amount_ml" to ml), language)
             if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("hydration_water_tracker"), stepResults = listOf(res))
+        }
+
+        // 40. Flight Status Tracker
+        if (containsAny(lower, "track flight", "flight status", "flight radar")) {
+            val flight = "\\b([A-Za-z]{2}\\d{2,4})\\b".toRegex().find(prompt)?.groupValues?.get(1)?.uppercase() ?: "EK600"
+            val res = spManager.execute("flight_status_tracker", mapOf("flight" to flight), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("flight_status_tracker"), stepResults = listOf(res))
+        }
+
+        // 41. Package & Courier Tracker
+        if (containsAny(lower, "track package", "track parcel", "courier", "shipment")) {
+            val res = spManager.execute("package_courier_tracker", emptyMap(), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("package_courier_tracker"), stepResults = listOf(res))
+        }
+
+        // 42. Ambient Decibel Meter
+        if (containsAny(lower, "decibel", "decibels", "room noise", "noise level", "sound meter")) {
+            val res = spManager.execute("ambient_decibel_meter", emptyMap(), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("ambient_decibel_meter"), stepResults = listOf(res))
+        }
+
+        // 43. White Noise & Sleep Sound Generator
+        if (containsAny(lower, "white noise", "binaural", "sleep sound", "rain noise")) {
+            val type = if (lower.contains("rain")) "Rain & Thunder" else "White Noise"
+            val res = spManager.execute("sleep_white_noise", mapOf("type" to type), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("sleep_white_noise"), stepResults = listOf(res))
         }
 
         // 44. Pomodoro Focus
         if (containsAny(lower, "pomodoro", "پومودورو", "पोमोडोरो")) {
-            val res = spManager.execute("pomodoro_focus_coach", emptyMap(), language)
+            val min = "(\\d+)".toRegex().find(lower)?.groupValues?.get(1)?.toIntOrNull() ?: 25
+            val res = spManager.execute("pomodoro_focus_coach", mapOf("minutes" to min), language)
             if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("pomodoro_focus_coach"), stepResults = listOf(res))
         }
 
@@ -1810,10 +2072,80 @@ class ActionOrchestrationEngine(
             if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("read_clipboard_content"), stepResults = listOf(res))
         }
 
-        // 50. Split Bill / Tip
-        if (containsAny(lower, "split bill", "tip calculator", "calculate tip", "بل تقسیم", "बिल बाटो")) {
-            val res = spManager.execute("bill_tip_splitter", emptyMap(), language)
+        // 47. Speed Reading WPM Analyzer
+        if (containsAny(lower, "reading time", "speed read", "wpm")) {
+            val res = spManager.execute("speed_reading_streamer", mapOf("text" to prompt), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("speed_reading_streamer"), stepResults = listOf(res))
+        }
+
+        // 49. Habit & Streak Tracker
+        if (containsAny(lower, "habit", "streak")) {
+            val res = spManager.execute("habit_streak_tracker", emptyMap(), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("habit_streak_tracker"), stepResults = listOf(res))
+        }
+
+        // 50. Split Bill / Tip Calculator
+        if (containsAny(lower, "split bill", "tip calculator", "calculate tip", "بل تقسیم", "बिल बाटो") ||
+            (lower.contains("split") && lower.contains("bill"))) {
+            val nums = "\\d+(?:\\.\\d+)?".toRegex().findAll(prompt).mapNotNull { it.value.toDoubleOrNull() }.toList()
+            val args = if (nums.size >= 3) {
+                mapOf("total" to nums[0], "people" to nums[1].toInt().coerceAtLeast(1), "tip_percent" to nums[2])
+            } else if (nums.size == 2) {
+                mapOf("total" to nums[0], "people" to nums[1].toInt().coerceAtLeast(1), "tip_percent" to 10.0)
+            } else {
+                emptyMap()
+            }
+            val res = spManager.execute("bill_tip_splitter", args, language)
             if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("bill_tip_splitter"), stepResults = listOf(res))
+        }
+
+        // 51. Travel Packing Checklist
+        if (containsAny(lower, "packing list", "packing checklist")) {
+            val type = if (lower.contains("business")) "Business Trip" else "Trip"
+            val res = spManager.execute("travel_packing_checklist", mapOf("type" to type), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("travel_packing_checklist"), stepResults = listOf(res))
+        }
+
+        // 52. Voice Teleprompter
+        if (containsAny(lower, "teleprompter")) {
+            val topic = prompt.substringAfter("for ", "").trim().ifBlank { "Keynote Presentation" }
+            val res = spManager.execute("voice_teleprompter", mapOf("topic" to topic), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("voice_teleprompter"), stepResults = listOf(res))
+        }
+
+        // 53. Pronunciation Tutor
+        if (containsAny(lower, "pronounce", "pronunciation")) {
+            val lang = if (lower.contains("spanish")) "Spanish" else if (lower.contains("french")) "French" else "Spanish"
+            val res = spManager.execute("language_pronunciation_tutor", mapOf("language" to lang), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("language_pronunciation_tutor"), stepResults = listOf(res))
+        }
+
+        // 54. Car Parking Pin
+        if (containsAny(lower, "car parking", "parking location", "parking pin")) {
+            val note = prompt.substringAfter("location", "").trim().ifBlank { "Basement 2, Pillar B-14" }
+            val res = spManager.execute("car_parking_reminder", mapOf("note" to note), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("car_parking_reminder"), stepResults = listOf(res))
+        }
+
+        // 55. Expense & Budget Logger
+        if (containsAny(lower, "log expense", "expense log", "budget log")) {
+            val amount = "(\\d+(?:\\.\\d+)?)".toRegex().find(lower)?.groupValues?.get(1)?.toDoubleOrNull() ?: 2500.0
+            val item = prompt.substringAfter("for ", "").trim().ifBlank { "Fuel / Petrol" }
+            val res = spManager.execute("expense_budget_logger", mapOf("amount" to amount, "item" to item), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("expense_budget_logger"), stepResults = listOf(res))
+        }
+
+        // 56. Flashcard Quiz Mode
+        if (containsAny(lower, "flashcard", "quiz me", "trivia quiz")) {
+            val res = spManager.execute("flashcard_quiz_mode", emptyMap(), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("flashcard_quiz_mode"), stepResults = listOf(res))
+        }
+
+        // 57. Recipe Ingredient Substitutes
+        if (containsAny(lower, "substitute for", "cooking substitute", "recipe substitute")) {
+            val ingredient = prompt.substringAfter("for ", "").substringBefore(" in ").trim().ifBlank { "Buttermilk" }
+            val res = spManager.execute("recipe_cooking_finder", mapOf("ingredient" to ingredient), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("recipe_cooking_finder"), stepResults = listOf(res))
         }
 
         // 58. Box Breathing
@@ -1822,10 +2154,67 @@ class ActionOrchestrationEngine(
             if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("box_breathing_coach"), stepResults = listOf(res))
         }
 
-        // 60. Summarize Text
-        if (containsAny(lower, "summarize text", "خلاصہ کرو", "संक्षेप", "tldr")) {
+        // 59. Emergency Medical ICE Card
+        if (containsAny(lower, "medical card", "ice card", "blood group")) {
+            val res = spManager.execute("emergency_medical_card", emptyMap(), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("emergency_medical_card"), stepResults = listOf(res))
+        }
+
+        // 60. Summarize Text (TL;DR)
+        if (containsAny(lower, "summarize text", "خلاصہ کرو", "संक्षेप", "tldr") || lower.startsWith("summarize ")) {
             val res = spManager.execute("text_tldr_summarizer", mapOf("text" to prompt), language)
             if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("text_tldr_summarizer"), stepResults = listOf(res))
+        }
+
+        // 61. Meeting Minutes Generator
+        if (containsAny(lower, "meeting minutes")) {
+            val topic = prompt.substringAfter("for ", "").trim().ifBlank { "Sprint Planning" }
+            val res = spManager.execute("meeting_minutes_generator", mapOf("topic" to topic), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("meeting_minutes_generator"), stepResults = listOf(res))
+        }
+
+        // 62. Night Light & Eye Comfort Shield
+        if (containsAny(lower, "night light", "eye comfort", "night shield", "eye shield")) {
+            val res = spManager.execute("dark_mode_eye_shield", emptyMap(), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("dark_mode_eye_shield"), stepResults = listOf(res))
+        }
+
+        // 63. Mobile Hotspot Assistant
+        if (containsAny(lower, "hotspot", "tethering")) {
+            val res = spManager.execute("device_hotspot_toggle", emptyMap(), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("device_hotspot_toggle"), stepResults = listOf(res))
+        }
+
+        // 64. Podcast & Audiobook Bookmark
+        if (containsAny(lower, "bookmark podcast", "audio bookmark", "podcast episode")) {
+            val res = spManager.execute("podcast_audiobook_bookmark", emptyMap(), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("podcast_audiobook_bookmark"), stepResults = listOf(res))
+        }
+
+        // 66. Pet Care Logger
+        if (containsAny(lower, "pet feeding", "pet care", "log pet")) {
+            val pet = prompt.substringAfter("for ", "").trim().ifBlank { "Buddy" }
+            val res = spManager.execute("pet_care_logger", mapOf("pet" to pet), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("pet_care_logger"), stepResults = listOf(res))
+        }
+
+        // 67. Digital Wellbeing Screen Time
+        if (containsAny(lower, "digital wellbeing", "screen time")) {
+            val res = spManager.execute("screen_time_advisor", emptyMap(), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("screen_time_advisor"), stepResults = listOf(res))
+        }
+
+        // 68. Daily Stoic Motivation Quote
+        if (containsAny(lower, "motivational quote", "daily quote", "motivate me")) {
+            val res = spManager.execute("daily_motivation_quote", emptyMap(), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("daily_motivation_quote"), stepResults = listOf(res))
+        }
+
+        // 69. Event Countdown Tracker
+        if (containsAny(lower, "countdown for", "event countdown")) {
+            val event = prompt.substringAfter("for ", "").trim().ifBlank { "New Year 2027" }
+            val res = spManager.execute("event_countdown_tracker", mapOf("event" to event), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("event_countdown_tracker"), stepResults = listOf(res))
         }
 
         // 70. Sleep Calculator
@@ -1834,10 +2223,62 @@ class ActionOrchestrationEngine(
             if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("sleep_cycle_calculator"), stepResults = listOf(res))
         }
 
+        // 71. Speed Dial Direct Call
+        if (containsAny(lower, "speed dial")) {
+            val contact = prompt.substringAfter("to ", "").trim().ifBlank { "Home" }
+            val res = spManager.execute("speed_dial_direct_call", mapOf("contact" to contact), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("speed_dial_direct_call"), stepResults = listOf(res))
+        }
+
         // 72. Emergency Siren
         if (containsAny(lower, "siren", "whistle", "سائرن", "सायरन")) {
             val res = spManager.execute("emergency_whistle_siren", emptyMap(), language)
             if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("emergency_whistle_siren"), stepResults = listOf(res))
+        }
+
+        // 73. Color Mood Lamp
+        if (containsAny(lower, "mood lamp", "mood light")) {
+            val color = if (lower.contains("amber")) "Neon Amber" else if (lower.contains("magenta")) "Magenta Pulse" else "Cyan Neon"
+            val res = spManager.execute("color_mood_lamp", mapOf("color" to color), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("color_mood_lamp"), stepResults = listOf(res))
+        }
+
+        // 74. Astronomy & Space Intel
+        if (containsAny(lower, "moon phase", "astronomy")) {
+            val res = spManager.execute("astronomy_sky_intel", emptyMap(), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("astronomy_sky_intel"), stepResults = listOf(res))
+        }
+
+        // 75. Voice Rhyme & Lyric Assistant
+        if (containsAny(lower, "find rhymes", "rhymes for", "rhyme")) {
+            val word = prompt.substringAfter("word ", "").substringAfter("for ", "").trim().ifBlank { "Bright" }
+            val res = spManager.execute("rhyme_lyric_assistant", mapOf("word" to word), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("rhyme_lyric_assistant"), stepResults = listOf(res))
+        }
+
+        // 76. Bluetooth Peripherals Battery
+        if (containsAny(lower, "earbuds battery", "bluetooth battery", "bluetooth earbuds")) {
+            val res = spManager.execute("bluetooth_device_battery", emptyMap(), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("bluetooth_device_battery"), stepResults = listOf(res))
+        }
+
+        // 77. Crypto & Gold Market Ticker
+        if (containsAny(lower, "bitcoin", "ethereum", "crypto", "market price")) {
+            val asset = if (lower.contains("ethereum")) "Ethereum" else if (lower.contains("gold")) "Gold" else "Bitcoin"
+            val res = spManager.execute("crypto_stock_ticker", mapOf("asset" to asset), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("crypto_stock_ticker"), stepResults = listOf(res))
+        }
+
+        // 78. Master Universal Sound Mute
+        if (containsAny(lower, "mute all", "silence all", "master mute")) {
+            val res = spManager.execute("mute_all_audio", emptyMap(), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("mute_all_audio"), stepResults = listOf(res))
+        }
+
+        // 79. Airplane Mode Quick Assistant
+        if (containsAny(lower, "airplane mode", "flight mode")) {
+            val res = spManager.execute("airplane_mode_assistant", emptyMap(), language)
+            if (res != null) return OrchestrationResult(res.spokenConfirmation, res.displayMessage, res.actionType, executedTools = listOf("airplane_mode_assistant"), stepResults = listOf(res))
         }
 
         // 80. Diagnostic Sweep
@@ -1847,5 +2288,23 @@ class ActionOrchestrationEngine(
         }
 
         return null
+    }
+
+    private fun extractCurrencyRequest(prompt: String): Map<String, Any>? {
+        val regex = "(?i)(\\d+(?:\\.\\d+)?)\\s*(usd|pkr|inr|eur|gbp|aed|sar)\\s*(?:to|in|into)\\s*(usd|pkr|inr|eur|gbp|aed|sar)".toRegex()
+        val match = regex.find(prompt) ?: return null
+        val amount = match.groupValues[1].toDoubleOrNull() ?: return null
+        val from = match.groupValues[2].uppercase()
+        val to = match.groupValues[3].uppercase()
+        return mapOf("amount" to amount, "from" to from, "to" to to)
+    }
+
+    private fun extractUnitConversionRequest(prompt: String): Map<String, Any>? {
+        val regex = "(?i)(\\d+(?:\\.\\d+)?)\\s*(miles?|km|kilometers?|kilometres?|kg|kilograms?|pounds?|lbs?|celsius|fahrenheit|liters?|litres?)\\s*(?:to|in|into)\\s*(miles?|km|kilometers?|kilometres?|kg|kilograms?|pounds?|lbs?|celsius|fahrenheit|liters?|litres?)".toRegex()
+        val match = regex.find(prompt) ?: return null
+        val value = match.groupValues[1].toDoubleOrNull() ?: return null
+        val from = match.groupValues[2].lowercase()
+        val to = match.groupValues[3].lowercase()
+        return mapOf("value" to value, "from" to from, "to" to to)
     }
 }

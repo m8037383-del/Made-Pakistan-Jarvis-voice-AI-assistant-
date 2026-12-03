@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.*
@@ -163,12 +164,14 @@ fun FeaturesHubSheet(
                 onValueChange = { searchQuery = it },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .heightIn(min = 54.dp)
                     .testTag("superpowers_search_input"),
                 placeholder = {
                     Text(
                         text = if (isUrdu) "${features.size} فیچرز میں تلاش کریں (مثلاً: میموری، اسکرین، کرنسی)…" else if (isHindi) "${features.size} फीचर्स में खोजें…" else "Search ${features.size} AI powers (e.g. Memory, Screen, Telemetry)…",
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         color = JarvisTextDim
                     )
                 },
