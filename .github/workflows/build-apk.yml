@@ -72,7 +72,12 @@ jobs:
           echo "Using sdkmanager: $SDK_MANAGER"
           yes | "$SDK_MANAGER" --sdk_root="$ANDROID_SDK_DIR" --licenses > /dev/null || true
           "$SDK_MANAGER" --sdk_root="$ANDROID_SDK_DIR" "platform-tools" "build-tools;36.0.0" "platforms;android-36.1" || \
+            "$SDK_MANAGER" --sdk_root="$ANDROID_SDK_DIR" --channel=1 "platform-tools" "build-tools;36.0.0" "platforms;android-36.1" || \
             "$SDK_MANAGER" --sdk_root="$ANDROID_SDK_DIR" "platform-tools" "build-tools;36.0.0" "platforms;android-36"
+          echo "Installed platforms:"
+          ls -1 "$ANDROID_SDK_DIR/platforms" || true
+          echo "Installed build-tools:"
+          ls -1 "$ANDROID_SDK_DIR/build-tools" || true
 
       - name: Create temporary debug keystore
         run: |
@@ -101,7 +106,23 @@ jobs:
           echo "Verified ./debug.keystore exists."
 
       - name: Build the debug APK
-        run: gradle :app:assembleDebug --stacktrace --no-daemon
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug --stacktrace --no-daemon --no-build-cache --no-configuration-cache --max-workers=2 2>&1 | tee /tmp/gradle-build.log
+
+      - name: Report build failure diagnostics
+        if: failure()
+        run: |
+          if [ -f /tmp/gradle-build.log ]; then
+            echo "=== GRADLE FAILURE SUMMARY ==="
+            grep -A 40 "FAILURE: Build failed" /tmp/gradle-build.log || tail -n 80 /tmp/gradle-build.log
+            {
+              echo "### Build the debug APK Failed"
+              echo '```'
+              grep -A 35 "FAILURE: Build failed" /tmp/gradle-build.log | head -n 45 || tail -n 50 /tmp/gradle-build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Verify the APK
         run: |
