@@ -63,7 +63,9 @@ data class OrchestrationResult(
     val openCapCutStudio: Boolean = false,
     val capCutEditPrompt: String? = null,
     val launchCapCutApp: Boolean = false,
-    val openAccountLogin: Boolean = false
+    val openAccountLogin: Boolean = false,
+    val openSuite2Tab: String? = null,
+    val openAstraTab: String? = null
 )
 
 /**
@@ -284,6 +286,12 @@ class ActionOrchestrationEngine(
         // Account & Login System
         if (isAccountLoginRequest(lower)) return true
 
+        // Assistant 2.0 Suite (Pages 41-48)
+        if (detectSuite2TabRequest(lower) != null) return true
+
+        // GPT-6.3 Astra & Personal Dots Hub
+        if (detectAstraTabRequest(lower) != null) return true
+
         // AI Product Hunter & Web Shopping Navigator
         if (containsAny(lower,
             "product", "پروڈکٹ", "پروڈکٹس", "ڈھونڈ", "ڈھونڈو", "تلاش کرو", "خریدنا ہے", "خریدیں", "سستا", "سستی", "سستے",
@@ -499,6 +507,8 @@ class ActionOrchestrationEngine(
         var capCutEditPrompt: String? = null
         var launchCapCutApp = false
         var openAccountLogin = false
+        var openSuite2Tab: String? = null
+        var openAstraTab: String? = null
         var anyError = false
 
         for (step in steps) {
@@ -536,6 +546,8 @@ class ActionOrchestrationEngine(
             if (!res.capCutEditPrompt.isNullOrBlank()) capCutEditPrompt = res.capCutEditPrompt
             if (res.launchCapCutApp) launchCapCutApp = true
             if (res.openAccountLogin) openAccountLogin = true
+            if (!res.openSuite2Tab.isNullOrBlank()) openSuite2Tab = res.openSuite2Tab
+            if (!res.openAstraTab.isNullOrBlank()) openAstraTab = res.openAstraTab
 
             spokenParts.add(res.spokenConfirmation)
             displayParts.add(res.displayMessage)
@@ -577,7 +589,9 @@ class ActionOrchestrationEngine(
             openCapCutStudio = openCapCutStudio,
             capCutEditPrompt = capCutEditPrompt,
             launchCapCutApp = launchCapCutApp,
-            openAccountLogin = openAccountLogin
+            openAccountLogin = openAccountLogin,
+            openSuite2Tab = openSuite2Tab,
+            openAstraTab = openAstraTab
         )
     }
 
@@ -710,6 +724,40 @@ class ActionOrchestrationEngine(
                 actionType = "OPEN_ACCOUNT_LOGIN",
                 executedTools = listOf("open_account_login"),
                 openAccountLogin = true
+            )
+        }
+
+        // D4. Assistant 2.0 Workstation Suite (Pages 41-48)
+        val suite2Tab = detectSuite2TabRequest(lower)
+        if (suite2Tab != null) {
+            val spoken = when {
+                isHindi -> "JARVIS AI सूट 2.0 ($suite2Tab) खोला जा रहा है।"
+                isUrdu -> "جاروس AI سوٹ 2.0 ($suite2Tab) کھولا جا رہا ہے۔"
+                else -> "Opening JARVIS Workstation Suite 2.0 ($suite2Tab)."
+            }
+            return OrchestrationResult(
+                spokenConfirmation = spoken,
+                displayMessage = "⚡ AI SUITE 2.0 • $suite2Tab",
+                actionType = "OPEN_AI_SUITE_2",
+                executedTools = listOf("open_ai_suite_2"),
+                openSuite2Tab = suite2Tab
+            )
+        }
+
+        // D5. GPT-6.3 Astra & Personal Dots Hub
+        val astraTab = detectAstraTabRequest(lower)
+        if (astraTab != null) {
+            val spoken = when {
+                isHindi -> "GPT-6.3 Astra ($astraTab) खोला जा रहा है।"
+                isUrdu -> "GPT-6.3 ایسٹرا ($astraTab) کھولا جا رہا ہے۔"
+                else -> "Opening GPT-6.3 Astra Hub ($astraTab)."
+            }
+            return OrchestrationResult(
+                spokenConfirmation = spoken,
+                displayMessage = "✦ GPT-6.3 ASTRA • $astraTab",
+                actionType = "OPEN_ASTRA_HUB",
+                executedTools = listOf("open_astra_hub"),
+                openAstraTab = astraTab
             )
         }
 
@@ -1545,10 +1593,16 @@ class ActionOrchestrationEngine(
             )
 
             if (alarmManager != null) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
-                } else {
-                    alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
+                when {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms() -> {
+                        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
+                    }
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.M -> {
+                        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
+                    }
+                    else -> {
+                        alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
+                    }
                 }
             }
         } catch (e: Exception) {
@@ -2306,5 +2360,32 @@ class ActionOrchestrationEngine(
         val from = match.groupValues[2].lowercase()
         val to = match.groupValues[3].lowercase()
         return mapOf("value" to value, "from" to from, "to" to to)
+    }
+
+    private fun detectSuite2TabRequest(lower: String): String? {
+        return when {
+            containsAny(lower, "multi-agent", "multi agent", "agent orchestrator", "run agent team") -> "AGENTS"
+            containsAny(lower, "mcp bridge", "mcp connector", "open mcp") -> "MCP"
+            containsAny(lower, "n8n webhook", "make webhook", "webhook automation", "open webhooks") -> "WEBHOOKS"
+            containsAny(lower, "freelance crm", "client dossier", "open crm", "invoice tracker") -> "CRM"
+            containsAny(lower, "price watch", "warranty guard", "order tracker") -> "COMMERCE"
+            containsAny(lower, "document studio", "generate pdf", "export pdf") -> "DOCS"
+            containsAny(lower, "meeting copilot", "off the record", "what did they just say") -> "MEETING"
+            containsAny(lower, "podcast deep dive", "youtube deep dive", "open video deep dive") -> "MEDIA"
+            containsAny(lower, "ai suite 2", "workstation suite", "assistant 2.0", "suite 2.0") -> "AGENTS"
+            else -> null
+        }
+    }
+
+    private fun detectAstraTabRequest(lower: String): String? {
+        return when {
+            containsAny(lower, "open dots", "my dots", "personal dot", "dots hub", "ڈاٹس", "پرسنل ڈاٹ", "chatgpt dots", "ڈوٹ") -> "DOTS"
+            containsAny(lower, "intelligent ui", "astra lab", "multimodal lab", "interactive widget", "انٹیلیجنٹ یو آئی") -> "LAB"
+            containsAny(lower, "long run", "long-run", "long horizon", "لانگ رن") -> "LONG_RUN"
+            containsAny(lower, "astra coder", "code preview", "svg preview", "html preview", "کوڈر") -> "CODER"
+            containsAny(lower, "my projects", "open projects", "astra projects", "project workspace", "پروجیکٹس", "پروجیکٹ") -> "PROJECTS"
+            containsAny(lower, "gpt astra", "gpt-6.3", "open astra", "chatgpt astra", "astra hub", "ایسٹرا", "ايسٹرا", "آسٹرا", "एस्ट्रा") -> "DOTS"
+            else -> null
+        }
     }
 }

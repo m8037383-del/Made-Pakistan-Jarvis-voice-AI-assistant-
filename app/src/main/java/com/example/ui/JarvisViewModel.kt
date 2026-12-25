@@ -17,32 +17,67 @@ import com.example.audio.AudioRecorder
 import com.example.audio.SpeechRecognizerHelper
 import com.example.data.JarvisDatabase
 import com.example.data.JarvisPreferencesManager
+import com.example.data.model.CrmClientEntity
 import com.example.data.model.CustomCommandEntity
 import com.example.data.model.FeedbackEntity
+import com.example.data.model.McpAuditLogEntity
+import com.example.data.model.MeetingSessionEntity
 import com.example.data.model.NoteEntity
 import com.example.data.model.PersonalMemoryEntity
+import com.example.data.model.PriceWatchOrderEntity
 import com.example.data.model.ReminderEntity
+import com.example.data.model.StudioDocumentEntity
+import com.example.data.model.VideoSummaryEntity
+import com.example.data.model.WebhookExecutionEntity
+import com.example.data.model.WebhookWorkflowEntity
 import com.example.data.repository.ConversationRepository
 import com.example.data.model.HuntedProductInfo
 import com.example.data.model.ProductStoreLink
 import com.example.audio.WakeWordDetector
 import com.example.firebase.JarvisCloudRepository
+import android.net.Uri
+import com.example.data.model.AstraDotActivityEntity
+import com.example.data.model.AstraDotEntity
+import com.example.data.model.AstraLongRunEntity
+import com.example.data.model.AstraProjectEntity
 import com.example.service.ActionOrchestrationEngine
+import com.example.service.AstraEngine
+import com.example.service.AstraTab
+import com.example.service.AttachmentAnalysisResult
 import com.example.service.CapCutEditingEngine
 import com.example.service.ChatMessageItem
+import com.example.service.CodeTarget
 import com.example.service.DeepResearchEngine
 import com.example.service.DeepResearchSource
 import com.example.service.DeepResearchStyle
 import com.example.service.DeepResearchTurn
+import com.example.service.DocumentStudioEngine
+import com.example.service.DotPreset
+import com.example.service.FreelanceCommerceEngine
 import com.example.service.GeminiLiveService
 import com.example.service.GeminiRestService
+import com.example.service.IntelligentUiWidget
 import com.example.service.JarvisActionCallback
 import com.example.service.JarvisBackgroundService
 import com.example.service.JarvisToolManager
+import com.example.service.McpBridgeEngine
+import com.example.service.McpConnectorSpec
+import com.example.service.McpDryRunPreview
+import com.example.service.McpPingResult
+import com.example.service.MeetingAnalysisResult
+import com.example.service.MeetingMediaCopilotEngine
 import com.example.service.MissedCallDetector
+import com.example.service.MultiAgentOrchestrator
+import com.example.service.MultiAgentRunState
 import com.example.service.OrchestrationResult
+import com.example.service.PersonaMatrixConfig
+import com.example.service.ProjectPreset
 import com.example.service.TermuxPythonAppState
+import com.example.service.WebhookAutomationEngine
 import com.example.service.WebsiteDefenseManager
+import com.example.ui.components.suite.Suite2Tab
+import java.io.File
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -99,7 +134,11 @@ data class JarvisUiState(
     val speechRate: Float = 1.2f,
     val speechPitch: Float = 1.05f,
     val isNoiseSuppressionEnabled: Boolean = true,
-    val noiseSuppressionLevel: Float = 0.70f,
+    val noiseSuppressionLevel: Float = 0.72f,
+    val isVoiceIsolationEnabled: Boolean = true,
+    val voiceIsolationLevel: Float = 0.65f,
+    val themeMode: String = "DARK", // "DARK", "LIGHT", "SYSTEM"
+    val noiseFilteredToast: String? = null,
     val isRunInBackgroundEnabled: Boolean = true,
     val isMissedCallAlertEnabled: Boolean = true,
     val termuxState: TermuxPythonAppState = TermuxPythonAppState(),
@@ -128,6 +167,7 @@ data class JarvisUiState(
     val personalMemories: List<PersonalMemoryEntity> = emptyList(),
     val activeCopilotPersona: String = "JARVIS",
     val telemetrySummary: String = "Tap Refresh to scan CPU, RAM, Storage & Battery",
+    val localStorageLabel: String = "Lightweight Cloud Mode (100 MB max)",
     val orbType: String = "ENERGY",
     val orbSize: Float = 185f,
     val orbColorHue: Float = 180f,
@@ -161,7 +201,43 @@ data class JarvisUiState(
     val isAccountLoginOpen: Boolean = false,
     val isPinLockEnabled: Boolean = false,
     val hasConfiguredPin: Boolean = false,
-    val isAppPinLocked: Boolean = false
+    val isAppPinLocked: Boolean = false,
+    val sarcasmLevel: Int = 20,
+    val verbosityLevel: String = "BALANCED",
+    val customPersonaPrompt: String = "",
+    val antiRoboticGuardrails: Boolean = true,
+    val isNocturnalWhisperEnabled: Boolean = false,
+    val isNocturnalWhisperAuto: Boolean = false,
+    val isCommandSuite2Open: Boolean = false,
+    val activeSuite2Tab: Suite2Tab = Suite2Tab.AGENTS,
+    val multiAgentState: MultiAgentRunState = MultiAgentRunState(),
+    val mcpPingResult: McpPingResult? = null,
+    val mcpDryRunPreview: McpDryRunPreview? = null,
+    val mcpAuditLogs: List<McpAuditLogEntity> = emptyList(),
+    val webhookWorkflows: List<WebhookWorkflowEntity> = emptyList(),
+    val webhookExecutions: List<WebhookExecutionEntity> = emptyList(),
+    val crmClients: List<CrmClientEntity> = emptyList(),
+    val crmDraftOutput: String = "",
+    val priceWatchOrders: List<PriceWatchOrderEntity> = emptyList(),
+    val studioDocuments: List<StudioDocumentEntity> = emptyList(),
+    val isGeneratingDoc: Boolean = false,
+    val docStatusMessage: String = "",
+    val activeMeetingAnalysis: MeetingAnalysisResult? = null,
+    val meetingSessions: List<MeetingSessionEntity> = emptyList(),
+    val videoSummaries: List<VideoSummaryEntity> = emptyList(),
+    val isSummarizingMedia: Boolean = false,
+    val isAstraHubOpen: Boolean = false,
+    val activeAstraTab: AstraTab = AstraTab.DOTS,
+    val astraDots: List<AstraDotEntity> = emptyList(),
+    val astraDotActivities: List<AstraDotActivityEntity> = emptyList(),
+    val astraProjects: List<AstraProjectEntity> = emptyList(),
+    val astraLongRuns: List<AstraLongRunEntity> = emptyList(),
+    val astraWidget: IntelligentUiWidget? = null,
+    val astraAttachmentResult: AttachmentAnalysisResult? = null,
+    val astraCoderOutput: String = "",
+    val astraCoderTarget: CodeTarget = CodeTarget.HTML_APP,
+    val isAstraBusy: Boolean = false,
+    val astraStatusMessage: String = ""
 )
 
 class JarvisViewModel(
@@ -177,6 +253,9 @@ class JarvisViewModel(
     private val toolManager = JarvisToolManager(application)
     private val restService = GeminiRestService(toolManager)
     val orchestrationEngine = ActionOrchestrationEngine(application, toolManager)
+    val multiAgentOrchestrator = MultiAgentOrchestrator()
+    val mcpBridgeEngine = McpBridgeEngine(database.advancedModulesDao())
+    val webhookEngine = WebhookAutomationEngine(database.advancedModulesDao())
 
     private val prefsManager = JarvisPreferencesManager(application)
 
@@ -189,6 +268,7 @@ class JarvisViewModel(
     private var liveService: GeminiLiveService? = null
     private var wakeWordDetector: WakeWordDetector? = null
     private var deepResearchJob: Job? = null
+    private val longRunJobs = ConcurrentHashMap<Long, Job>()
 
     private val syncedNoteIds = ConcurrentHashMap.newKeySet<Long>()
     private val syncedReminderIds = ConcurrentHashMap.newKeySet<Long>()
@@ -230,6 +310,15 @@ class JarvisViewModel(
         val savedPinEnabled = prefsManager.isPinLockEnabled
         val savedPin = prefsManager.appAccessPin
         val hasSavedPin = savedPin.length == 4
+        val savedSarcasm = prefsManager.sarcasmLevel
+        val savedVerbosity = prefsManager.verbosityLevel
+        val savedCustomPersona = prefsManager.customPersonaPrompt
+        val savedAntiRobotic = prefsManager.isAntiRoboticGuardrailsEnabled
+        val savedWhisper = prefsManager.isNocturnalWhisperEnabled
+        val savedWhisperAuto = prefsManager.isNocturnalWhisperAuto
+        val savedVoiceIsolation = prefsManager.isVoiceIsolationEnabled
+        val savedVoiceIsolationLevel = prefsManager.voiceIsolationLevel
+        val savedThemeMode = prefsManager.themeMode
 
         _uiState.update {
             it.copy(
@@ -250,6 +339,9 @@ class JarvisViewModel(
                 wakeWordSensitivity = savedWakeWordSensitivity,
                 isNoiseSuppressionEnabled = savedNoiseSuppression,
                 noiseSuppressionLevel = savedNoiseLevel,
+                isVoiceIsolationEnabled = savedVoiceIsolation,
+                voiceIsolationLevel = savedVoiceIsolationLevel,
+                themeMode = savedThemeMode,
                 isRunInBackgroundEnabled = savedRunInBackground,
                 isMissedCallAlertEnabled = savedMissedCallAlert,
                 messages = savedHistory,
@@ -269,18 +361,28 @@ class JarvisViewModel(
                 isCloudSyncActive = (cloudRepository != null && !currentUserId.isNullOrBlank()),
                 isPinLockEnabled = savedPinEnabled && hasSavedPin,
                 hasConfiguredPin = hasSavedPin,
-                isAppPinLocked = savedPinEnabled && hasSavedPin
+                isAppPinLocked = savedPinEnabled && hasSavedPin,
+                sarcasmLevel = savedSarcasm,
+                verbosityLevel = savedVerbosity,
+                customPersonaPrompt = savedCustomPersona,
+                antiRoboticGuardrails = savedAntiRobotic,
+                isNocturnalWhisperEnabled = savedWhisper,
+                isNocturnalWhisperAuto = savedWhisperAuto
             )
         }
 
-        // Hydrate full persistent chat history from Room database (migrating legacy prefs once if DB is empty)
+        // Hydrate compact chat history from Room & enforce <100 MB local storage budget
         viewModelScope.launch(Dispatchers.IO) {
             if (savedHistory.isNotEmpty()) {
                 conversationRepository.syncAllIfEmpty(savedHistory)
             }
+            val storage = com.example.data.LocalStorageManager.enforceLightweightBudget(application, database)
             val roomHistory = conversationRepository.getAllConversationsOnce()
-            if (roomHistory.isNotEmpty()) {
-                _uiState.update { it.copy(messages = roomHistory) }
+            _uiState.update {
+                it.copy(
+                    messages = if (roomHistory.isNotEmpty()) roomHistory else it.messages,
+                    localStorageLabel = storage.usageLabel
+                )
             }
         }
         refreshSystemTelemetry()
@@ -297,10 +399,15 @@ class JarvisViewModel(
         audioPlayer?.setLanguage(savedLang)
         audioPlayer?.isVoiceOutputEnabled = savedVoiceOutput
         audioPlayer?.setVoiceGender(if (savedVoiceGender.equals("FEMALE", ignoreCase = true)) AudioPlayer.VoiceGender.FEMALE else AudioPlayer.VoiceGender.MALE)
+        audioPlayer?.setNocturnalWhisper(savedWhisper, savedWhisperAuto)
         audioRecorder?.setBargeInSensitivity(savedBargeIn)
         audioRecorder?.setNoiseSuppression(savedNoiseSuppression, savedNoiseLevel)
+        audioRecorder?.setVoiceIsolation(savedVoiceIsolation, savedVoiceIsolationLevel)
+        speechRecognizerHelper?.setNoiseSuppression(savedNoiseSuppression, savedNoiseLevel)
+        speechRecognizerHelper?.setVoiceIsolation(savedVoiceIsolation, savedVoiceIsolationLevel)
         wakeWordDetector?.sensitivity = savedWakeWordSensitivity
         wakeWordDetector?.languageCode = savedLang
+        syncPersonaToLiveService()
 
         // Seed Gemini conversation history
         for (item in savedHistory) {
@@ -461,7 +568,8 @@ class JarvisViewModel(
                 _uiState.update { it.copy(liveUserSpeech = partial) }
             },
             onFinalResult = { finalResult ->
-                _uiState.update { it.copy(liveUserSpeech = "") }
+                wakeWordDetector?.pauseSpotting()
+                _uiState.update { it.copy(liveUserSpeech = "", status = AssistantStatus.THINKING) }
                 processUserPrompt(finalResult)
             },
             onAmplitudeChanged = { amp ->
@@ -470,14 +578,27 @@ class JarvisViewModel(
                 }
             },
             onListeningStateChanged = { listening ->
-                _uiState.update {
-                    it.copy(status = if (listening) AssistantStatus.LISTENING else AssistantStatus.READY)
+                _uiState.update { current ->
+                    val nextStatus = when {
+                        listening -> AssistantStatus.LISTENING
+                        current.isSpeaking -> AssistantStatus.SPEAKING
+                        current.status == AssistantStatus.THINKING -> AssistantStatus.THINKING
+                        current.isConversationActive && current.errorMessage == null -> AssistantStatus.LISTENING
+                        else -> AssistantStatus.READY
+                    }
+                    current.copy(status = nextStatus)
                 }
             },
             onError = { errMsg ->
                 _uiState.update { it.copy(errorMessage = errMsg, status = AssistantStatus.ERROR) }
+            },
+            onNoiseFiltered = { msg ->
+                _uiState.update { it.copy(noiseFilteredToast = msg) }
             }
-        )
+        ).apply {
+            setNoiseSuppression(_uiState.value.isNoiseSuppressionEnabled, _uiState.value.noiseSuppressionLevel)
+            setVoiceIsolation(_uiState.value.isVoiceIsolationEnabled, _uiState.value.voiceIsolationLevel)
+        }
 
         // Wake Word Spotter for hands-free JARVIS initiation
         wakeWordDetector = WakeWordDetector(
@@ -545,13 +666,57 @@ class JarvisViewModel(
         viewModelScope.launch {
             conversationRepository.allConversations.collect { persistedMessages ->
                 _uiState.update { it.copy(messages = persistedMessages) }
-                prefsManager.saveConversationHistory(persistedMessages.takeLast(50))
+                // Keep SharedPreferences tiny — full prompts live in Firebase Firestore cloud
+                prefsManager.saveConversationHistory(persistedMessages.takeLast(10))
             }
         }
         viewModelScope.launch {
             database.personalMemoryDao().getAllMemories().collect { memories ->
                 _uiState.update { it.copy(personalMemories = memories) }
             }
+        }
+        val advDao = database.advancedModulesDao()
+        viewModelScope.launch {
+            multiAgentOrchestrator.state.collect { maState ->
+                _uiState.update { it.copy(multiAgentState = maState) }
+            }
+        }
+        viewModelScope.launch {
+            advDao.getMcpAuditLogs().collect { logs -> _uiState.update { it.copy(mcpAuditLogs = logs) } }
+        }
+        viewModelScope.launch {
+            advDao.getWebhookWorkflows().collect { list -> _uiState.update { it.copy(webhookWorkflows = list) } }
+        }
+        viewModelScope.launch {
+            advDao.getWebhookExecutions().collect { list -> _uiState.update { it.copy(webhookExecutions = list) } }
+        }
+        viewModelScope.launch {
+            advDao.getCrmClients().collect { list -> _uiState.update { it.copy(crmClients = list) } }
+        }
+        viewModelScope.launch {
+            advDao.getPriceWatchOrders().collect { list -> _uiState.update { it.copy(priceWatchOrders = list) } }
+        }
+        viewModelScope.launch {
+            advDao.getStudioDocuments().collect { list -> _uiState.update { it.copy(studioDocuments = list) } }
+        }
+        viewModelScope.launch {
+            advDao.getMeetingSessions().collect { list -> _uiState.update { it.copy(meetingSessions = list) } }
+        }
+        viewModelScope.launch {
+            advDao.getVideoSummaries().collect { list -> _uiState.update { it.copy(videoSummaries = list) } }
+        }
+        val astraDao = database.astraDao()
+        viewModelScope.launch {
+            astraDao.getAllDots().collect { list -> _uiState.update { it.copy(astraDots = list) } }
+        }
+        viewModelScope.launch {
+            astraDao.getAllDotActivities().collect { list -> _uiState.update { it.copy(astraDotActivities = list) } }
+        }
+        viewModelScope.launch {
+            astraDao.getAllProjects().collect { list -> _uiState.update { it.copy(astraProjects = list) } }
+        }
+        viewModelScope.launch {
+            astraDao.getAllLongRuns().collect { list -> _uiState.update { it.copy(astraLongRuns = list) } }
         }
     }
 
@@ -642,7 +807,7 @@ class JarvisViewModel(
 
         var reconciledConversations = false
         viewModelScope.launch(Dispatchers.IO) {
-            repo.observeConversations(limit = 50)
+            repo.observeConversations(limit = com.example.data.LocalStorageManager.MAX_LOCAL_CONVERSATIONS.toLong())
                 .catch { e ->
                     if (e is CancellationException) throw e
                     Log.e(tag, "Conversations cloud stream error: ${e.message}", e)
@@ -666,7 +831,7 @@ class JarvisViewModel(
                     if (!reconciledConversations) {
                         reconciledConversations = true
                         val cloudSigs = cloudMessages.map { "${it.role}|${it.text.trim()}|${it.clientTimestamp}" }.toSet()
-                        for (local in localMessages.takeLast(50)) {
+                        for (local in localMessages.takeLast(com.example.data.LocalStorageManager.MAX_LOCAL_CONVERSATIONS)) {
                             val sig = "${local.role}|${local.text.trim()}|${local.timestamp}"
                             if (sig !in cloudSigs) {
                                 repo.saveConversationMessage(local)
@@ -892,7 +1057,13 @@ class JarvisViewModel(
                 commandMode = _uiState.value.commandMode,
                 websiteDefenseEnabled = _uiState.value.isWebsiteDefenseEnabled,
                 customMasterRules = customRulesList,
-                selectedAiModel = _uiState.value.selectedAiModel
+                selectedAiModel = _uiState.value.selectedAiModel,
+                sarcasmLevel = _uiState.value.sarcasmLevel,
+                verbosityLevel = _uiState.value.verbosityLevel,
+                customPersonaPrompt = _uiState.value.customPersonaPrompt,
+                antiRoboticGuardrails = _uiState.value.antiRoboticGuardrails,
+                nocturnalWhisperActive = audioPlayer?.isNocturnalWhisperActive() ?: _uiState.value.isNocturnalWhisperEnabled,
+                activeProject = _uiState.value.astraProjects.firstOrNull { it.isActive }
             )
 
             if (!result.isError) {
@@ -1019,6 +1190,14 @@ class JarvisViewModel(
         }
         if (orchResult.openAccountLogin) {
             openAccountLogin(true)
+        }
+        if (!orchResult.openSuite2Tab.isNullOrBlank()) {
+            val targetTab = Suite2Tab.entries.firstOrNull { it.name.equals(orchResult.openSuite2Tab, true) } ?: Suite2Tab.AGENTS
+            openCommandSuite2(true, targetTab)
+        }
+        if (!orchResult.openAstraTab.isNullOrBlank()) {
+            val targetTab = AstraTab.entries.firstOrNull { it.name.equals(orchResult.openAstraTab, true) } ?: AstraTab.DOTS
+            openAstraHub(true, targetTab)
         }
         if (orchResult.copilotPersona != null) {
             setCopilotPersona(orchResult.copilotPersona)
@@ -1239,8 +1418,548 @@ class JarvisViewModel(
     }
 
     fun setModelPersona(persona: String) {
-        _uiState.update { it.copy(selectedModelPersona = persona) }
+        val recommendedVoice = GeminiLiveService.recommendedVoiceForPersona(persona)
+        _uiState.update { it.copy(selectedModelPersona = persona, selectedVoice = recommendedVoice) }
         prefsManager.selectedModelPersona = persona
+        prefsManager.selectedVoice = recommendedVoice
+        liveService?.setVoice(recommendedVoice)
+        syncPersonaToLiveService()
+    }
+
+    fun setSarcasmLevel(level: Int) {
+        val clamped = level.coerceIn(0, 100)
+        _uiState.update { it.copy(sarcasmLevel = clamped) }
+        prefsManager.sarcasmLevel = clamped
+        syncPersonaToLiveService()
+    }
+
+    fun setVerbosityLevel(level: String) {
+        val normalized = level.uppercase().trim()
+        _uiState.update { it.copy(verbosityLevel = normalized) }
+        prefsManager.verbosityLevel = normalized
+        syncPersonaToLiveService()
+    }
+
+    fun setCustomPersonaPrompt(prompt: String) {
+        _uiState.update { it.copy(customPersonaPrompt = prompt) }
+        prefsManager.customPersonaPrompt = prompt
+        syncPersonaToLiveService()
+    }
+
+    fun setAntiRoboticGuardrails(enabled: Boolean) {
+        _uiState.update { it.copy(antiRoboticGuardrails = enabled) }
+        prefsManager.isAntiRoboticGuardrailsEnabled = enabled
+        syncPersonaToLiveService()
+    }
+
+    fun setNocturnalWhisperEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(isNocturnalWhisperEnabled = enabled) }
+        prefsManager.isNocturnalWhisperEnabled = enabled
+        audioPlayer?.setNocturnalWhisper(enabled, _uiState.value.isNocturnalWhisperAuto)
+        syncPersonaToLiveService()
+    }
+
+    fun setNocturnalWhisperAuto(auto: Boolean) {
+        _uiState.update { it.copy(isNocturnalWhisperAuto = auto) }
+        prefsManager.isNocturnalWhisperAuto = auto
+        audioPlayer?.setNocturnalWhisper(_uiState.value.isNocturnalWhisperEnabled, auto)
+        syncPersonaToLiveService()
+    }
+
+    private fun syncPersonaToLiveService() {
+        val st = _uiState.value
+        liveService?.setPersonaConfig(
+            PersonaMatrixConfig(
+                personaName = st.selectedModelPersona,
+                sarcasmLevel = st.sarcasmLevel,
+                verbosityLevel = st.verbosityLevel,
+                customPersonaPrompt = st.customPersonaPrompt,
+                antiRoboticGuardrails = st.antiRoboticGuardrails,
+                nocturnalWhisperActive = audioPlayer?.isNocturnalWhisperActive() ?: st.isNocturnalWhisperEnabled
+            )
+        )
+    }
+
+    fun openCommandSuite2(open: Boolean, tab: Suite2Tab = _uiState.value.activeSuite2Tab) {
+        _uiState.update { it.copy(isCommandSuite2Open = open, activeSuite2Tab = tab) }
+    }
+
+    // --- GPT-6.3 Astra & Personal Dots Hub ---
+    fun openAstraHub(open: Boolean, tab: AstraTab = _uiState.value.activeAstraTab) {
+        _uiState.update { it.copy(isAstraHubOpen = open, activeAstraTab = tab) }
+    }
+
+    fun createDotFromPreset(preset: DotPreset) {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.astraDao().insertDot(
+                AstraDotEntity(
+                    name = preset.name,
+                    roleBadge = preset.roleBadge,
+                    emoji = preset.emoji,
+                    goal = preset.goal,
+                    autonomyMode = "CHECK_IN",
+                    connectedToolsCsv = preset.connectedToolsCsv,
+                    scheduleLabel = preset.scheduleLabel
+                )
+            )
+            _uiState.update { it.copy(astraStatusMessage = "Added Dot: ${preset.name}") }
+        }
+    }
+
+    fun createCustomDot(name: String, roleBadge: String, goal: String, autonomyMode: String, toolsCsv: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.astraDao().insertDot(
+                AstraDotEntity(
+                    name = name,
+                    roleBadge = roleBadge.ifBlank { "PERSONAL DOT" },
+                    emoji = "✦",
+                    goal = goal,
+                    autonomyMode = autonomyMode,
+                    connectedToolsCsv = toolsCsv
+                )
+            )
+            _uiState.update { it.copy(astraStatusMessage = "Created Dot: $name") }
+        }
+    }
+
+    fun toggleDotEnabled(dot: AstraDotEntity, enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.astraDao().updateDot(dot.copy(isEnabled = enabled))
+        }
+    }
+
+    fun deleteAstraDot(dot: AstraDotEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.astraDao().deleteActivitiesForDot(dot.id)
+            database.astraDao().deleteDot(dot)
+            _uiState.update { it.copy(astraStatusMessage = "Removed Dot: ${dot.name}") }
+        }
+    }
+
+    fun runDotCheckIn(dot: AstraDotEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isAstraBusy = true, astraStatusMessage = "${dot.name} is checking local records...") }
+            val notes = database.noteDao().getRecentNotes()
+            val reminders = database.reminderDao().getActiveReminders()
+            val orders = database.advancedModulesDao().getPriceWatchOrdersOnce()
+            val clients = database.advancedModulesDao().getCrmClientsOnce()
+            val res = AstraEngine.runDotCheckIn(dot, notes, reminders, orders, clients, useAi = true)
+            val astraDao = database.astraDao()
+            res.activities.forEach { astraDao.insertDotActivity(it) }
+            astraDao.updateDot(
+                dot.copy(
+                    lastCheckInMillis = System.currentTimeMillis(),
+                    lastSummary = res.summary
+                )
+            )
+            _uiState.update {
+                it.copy(isAstraBusy = false, astraStatusMessage = "${dot.name}: ${res.activities.size} update(s)")
+            }
+        }
+    }
+
+    fun resolveDotActivity(activity: AstraDotActivityEntity, newStatus: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.astraDao().updateDotActivityStatus(activity.id, newStatus)
+            _uiState.update { it.copy(astraStatusMessage = "${activity.title} marked $newStatus") }
+        }
+    }
+
+    fun voiceCallDot(dot: AstraDotEntity) {
+        openAstraHub(false)
+        val prompt = "Check in as my personal AI Dot '${dot.name}' (${dot.roleBadge}). Goal: ${dot.goal}. Last status: ${dot.lastSummary.ifBlank { "none yet" }}. Give me a crisp voice check-in and 1 next step."
+        processUserPrompt(prompt)
+    }
+
+    fun generateAstraWidget(prompt: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAstraBusy = true, astraStatusMessage = "Building interactive widget...") }
+            val widget = AstraEngine.generateIntelligentUiWidget(prompt, useAi = true)
+            _uiState.update { it.copy(isAstraBusy = false, astraWidget = widget, astraStatusMessage = "Widget ready: ${widget.title}") }
+        }
+    }
+
+    fun analyzeAstraAttachment(uri: Uri, mimeType: String?, question: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAstraBusy = true, astraStatusMessage = "Analyzing attachment...") }
+            val res = AstraEngine.analyzeAttachment(getApplication(), uri, mimeType, question, useAi = true)
+            _uiState.update {
+                it.copy(
+                    isAstraBusy = false,
+                    astraAttachmentResult = res,
+                    astraStatusMessage = "Analyzed ${res.fileName}"
+                )
+            }
+        }
+    }
+
+    fun startAstraLongRun(goal: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val entity = AstraLongRunEntity(
+                goal = goal,
+                status = "RUNNING",
+                progressPercent = 0,
+                currentStep = 0,
+                totalSteps = AstraEngine.defaultLongRunSteps.size
+            )
+            val id = database.astraDao().insertLongRun(entity)
+            launchLongRunLoop(entity.copy(id = id))
+        }
+    }
+
+    fun pauseAstraLongRun(run: AstraLongRunEntity) {
+        longRunJobs.remove(run.id)?.cancel()
+        viewModelScope.launch(Dispatchers.IO) {
+            database.astraDao().updateLongRun(run.copy(status = "PAUSED", updatedAt = System.currentTimeMillis()))
+            _uiState.update { it.copy(isAstraBusy = false, astraStatusMessage = "Paused Long-Run") }
+        }
+    }
+
+    fun resumeAstraLongRun(run: AstraLongRunEntity) {
+        if (longRunJobs.containsKey(run.id)) return
+        launchLongRunLoop(run.copy(status = "RUNNING"))
+    }
+
+    fun deleteAstraLongRun(run: AstraLongRunEntity) {
+        longRunJobs.remove(run.id)?.cancel()
+        viewModelScope.launch(Dispatchers.IO) {
+            database.astraDao().deleteLongRun(run)
+        }
+    }
+
+    private fun launchLongRunLoop(initialRun: AstraLongRunEntity) {
+        val job = viewModelScope.launch(Dispatchers.IO) {
+            val astraDao = database.astraDao()
+            var current = initialRun.copy(status = "RUNNING", updatedAt = System.currentTimeMillis())
+            astraDao.updateLongRun(current)
+            _uiState.update { it.copy(isAstraBusy = true, astraStatusMessage = "Long-Run executing...") }
+            val logBuilder = StringBuilder(current.stepsLog)
+            for (stepIdx in current.currentStep until current.totalSteps) {
+                val stepTitle = AstraEngine.defaultLongRunSteps.getOrElse(stepIdx) { "Step ${stepIdx + 1}" }
+                val stepNote = AstraEngine.executeLongRunStep(current.goal, stepIdx, logBuilder.toString(), useAi = true)
+                if (logBuilder.isNotEmpty()) logBuilder.append("\n\n")
+                logBuilder.append("[${stepIdx + 1}/${current.totalSteps}] $stepTitle\n").append(stepNote)
+                val completedCount = stepIdx + 1
+                val pct = ((completedCount * 100f) / current.totalSteps).toInt().coerceIn(0, 100)
+                current = current.copy(
+                    currentStep = completedCount,
+                    progressPercent = pct,
+                    stepsLog = logBuilder.toString(),
+                    status = if (completedCount >= current.totalSteps) "COMPLETED" else "RUNNING",
+                    finalOutput = if (completedCount >= current.totalSteps) stepNote else current.finalOutput,
+                    updatedAt = System.currentTimeMillis()
+                )
+                astraDao.updateLongRun(current)
+            }
+            longRunJobs.remove(initialRun.id)
+            _uiState.update { it.copy(isAstraBusy = false, astraStatusMessage = "Long-Run completed: ${current.goal.take(28)}") }
+        }
+        longRunJobs[initialRun.id] = job
+    }
+
+    fun generateAstraCode(prompt: String, target: CodeTarget) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAstraBusy = true, astraCoderTarget = target, astraStatusMessage = "Generating ${target.label}...") }
+            val code = AstraEngine.generateCodeArtifact(prompt, target, useAi = true)
+            _uiState.update {
+                it.copy(
+                    isAstraBusy = false,
+                    astraCoderTarget = target,
+                    astraCoderOutput = code,
+                    astraStatusMessage = "Generated ${target.label} preview"
+                )
+            }
+        }
+    }
+
+    fun createProjectFromPreset(preset: ProjectPreset) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val astraDao = database.astraDao()
+            astraDao.clearActiveProjects()
+            astraDao.insertProject(
+                AstraProjectEntity(
+                    title = preset.title,
+                    description = preset.description,
+                    customInstructions = preset.customInstructions,
+                    referenceNotes = preset.referenceNotes,
+                    isActive = true
+                )
+            )
+            _uiState.update { it.copy(astraStatusMessage = "Active Project: ${preset.title}") }
+        }
+    }
+
+    fun createCustomProject(title: String, description: String, instructions: String, referenceNotes: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val astraDao = database.astraDao()
+            astraDao.clearActiveProjects()
+            astraDao.insertProject(
+                AstraProjectEntity(
+                    title = title,
+                    description = description,
+                    customInstructions = instructions,
+                    referenceNotes = referenceNotes,
+                    isActive = true
+                )
+            )
+            _uiState.update { it.copy(astraStatusMessage = "Active Project: $title") }
+        }
+    }
+
+    fun activateAstraProject(project: AstraProjectEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val astraDao = database.astraDao()
+            astraDao.clearActiveProjects()
+            astraDao.activateProjectById(project.id)
+            _uiState.update { it.copy(astraStatusMessage = "Active Project: ${project.title}") }
+        }
+    }
+
+    fun clearActiveAstraProject() {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.astraDao().clearActiveProjects()
+            _uiState.update { it.copy(astraStatusMessage = "Project detached from chat/voice") }
+        }
+    }
+
+    fun togglePinAstraProject(project: AstraProjectEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.astraDao().updateProject(project.copy(isPinned = !project.isPinned, updatedAt = System.currentTimeMillis()))
+        }
+    }
+
+    fun deleteAstraProject(project: AstraProjectEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.astraDao().deleteProject(project)
+        }
+    }
+
+    fun runMultiAgentObjective(objective: String, includeCoder: Boolean) {
+        multiAgentOrchestrator.startOrchestration(
+            scope = viewModelScope,
+            objective = objective,
+            includeCoder = includeCoder,
+            selectedAiModel = _uiState.value.selectedAiModel
+        )
+    }
+
+    fun cancelMultiAgentRun() {
+        multiAgentOrchestrator.cancelOrchestration()
+    }
+
+    fun pingMcpConnector(spec: McpConnectorSpec) {
+        viewModelScope.launch {
+            val res = mcpBridgeEngine.pingConnector(spec)
+            _uiState.update { it.copy(mcpPingResult = res) }
+        }
+    }
+
+    fun buildMcpDryRun(spec: McpConnectorSpec, rawArgsJson: String) {
+        val preview = mcpBridgeEngine.validateAndBuildDryRun(spec, rawArgsJson)
+        _uiState.update { it.copy(mcpDryRunPreview = preview) }
+    }
+
+    fun confirmMcpExecution(spec: McpConnectorSpec, preview: McpDryRunPreview) {
+        viewModelScope.launch {
+            mcpBridgeEngine.executeConfirmedDryRun(spec, preview)
+            _uiState.update { it.copy(mcpDryRunPreview = null) }
+        }
+    }
+
+    fun saveWebhookWorkflow(name: String, provider: String, url: String, secret: String, payload: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.advancedModulesDao().insertWebhookWorkflow(
+                WebhookWorkflowEntity(
+                    name = name.trim(),
+                    provider = provider,
+                    endpointUrl = url.trim(),
+                    hmacSecret = secret.trim(),
+                    payloadTemplate = payload.ifBlank { "{}" }
+                )
+            )
+        }
+    }
+
+    fun triggerWebhookWorkflow(workflow: WebhookWorkflowEntity) {
+        viewModelScope.launch {
+            val res = webhookEngine.dispatchWebhook(workflow)
+            _uiState.update { it.copy(errorMessage = "Webhook ${workflow.name}: ${res.summary}") }
+        }
+    }
+
+    fun deleteWebhookWorkflow(workflow: WebhookWorkflowEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.advancedModulesDao().deleteWebhookWorkflow(workflow)
+        }
+    }
+
+    fun addCrmClient(name: String, project: String, amount: Double, status: String, notes: String, deadlineDays: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.advancedModulesDao().insertCrmClient(
+                CrmClientEntity(
+                    clientName = name.trim(),
+                    projectTitle = project.trim(),
+                    rateOrBudget = amount,
+                    deadlineMillis = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(deadlineDays.toLong()),
+                    invoiceStatus = status,
+                    callNotes = notes.trim()
+                )
+            )
+        }
+    }
+
+    fun markCrmClientPaid(client: CrmClientEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.advancedModulesDao().updateCrmClient(client.copy(invoiceStatus = "PAID", updatedAt = System.currentTimeMillis()))
+        }
+    }
+
+    fun draftCrmClientDocument(client: CrmClientEntity, draftType: String) {
+        viewModelScope.launch {
+            val out = FreelanceCommerceEngine.draftClientFollowUpOrSow(client, draftType)
+            _uiState.update { it.copy(crmDraftOutput = out) }
+        }
+    }
+
+    fun deleteCrmClient(client: CrmClientEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.advancedModulesDao().deleteCrmClient(client)
+        }
+    }
+
+    fun addPriceWatchOrder(name: String, store: String, price: Double, targetPrice: Double, tracking: String, returnDays: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val carrier = FreelanceCommerceEngine.detectCourierCarrier(tracking)
+            database.advancedModulesDao().insertPriceWatchOrder(
+                PriceWatchOrderEntity(
+                    itemName = name.trim(),
+                    storeName = store.trim().ifBlank { "Online Store" },
+                    currentPrice = price,
+                    targetPrice = targetPrice,
+                    trackingNumber = tracking.trim(),
+                    detectedCarrier = carrier,
+                    returnDeadlineMillis = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(returnDays.toLong())
+                )
+            )
+        }
+    }
+
+    fun deletePriceWatchOrder(item: PriceWatchOrderEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.advancedModulesDao().deletePriceWatchOrder(item)
+        }
+    }
+
+    fun generateStudioPdfDocument(title: String, docType: String, brief: String, watermark: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isGeneratingDoc = true, docStatusMessage = "") }
+            try {
+                val md = DocumentStudioEngine.draftDocumentMarkdown(title, docType, brief)
+                val out = withContext(Dispatchers.IO) {
+                    DocumentStudioEngine.exportPdfAndMarkdown(getApplication(), title, docType, md, watermark)
+                }
+                withContext(Dispatchers.IO) {
+                    database.advancedModulesDao().insertStudioDocument(
+                        StudioDocumentEntity(
+                            title = title.trim(),
+                            docType = docType,
+                            markdownContent = out.markdownContent,
+                            pdfFilePath = out.pdfFile.absolutePath,
+                            watermarkText = watermark.trim()
+                        )
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        isGeneratingDoc = false,
+                        docStatusMessage = "PDF saved: ${out.pdfFile.name}"
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isGeneratingDoc = false,
+                        docStatusMessage = "PDF failed: ${e.message ?: "error"}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun shareStudioDocumentPdf(context: Context, doc: StudioDocumentEntity) {
+        try {
+            val file = File(doc.pdfFilePath)
+            if (file.exists()) {
+                val intent = DocumentStudioEngine.buildSharePdfIntent(context, file, doc.title)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(Intent.createChooser(intent, "Share PDF").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } else {
+                _uiState.update { it.copy(docStatusMessage = "PDF file missing on disk.") }
+            }
+        } catch (e: Exception) {
+            _uiState.update { it.copy(docStatusMessage = "Share error: ${e.message}") }
+        }
+    }
+
+    fun deleteStudioDocument(doc: StudioDocumentEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.advancedModulesDao().deleteStudioDocument(doc)
+        }
+    }
+
+    fun analyzeMeetingTranscript(title: String, transcript: String, saveToDb: Boolean) {
+        viewModelScope.launch {
+            val analysis = MeetingMediaCopilotEngine.analyzeMeetingWithAi(title, transcript)
+            _uiState.update { it.copy(activeMeetingAnalysis = analysis) }
+            if (saveToDb) {
+                withContext(Dispatchers.IO) {
+                    database.advancedModulesDao().insertMeetingSession(
+                        MeetingSessionEntity(
+                            title = title.ifBlank { "Meeting" },
+                            transcriptBullets = analysis.keyPointsBullets,
+                            actionItems = analysis.actionItems,
+                            decisions = analysis.decisions,
+                            followUpEmail = analysis.postMeetingEmail
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun triggerOffTheRecordWipe() {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.advancedModulesDao().wipeAllMeetingSessions()
+            _uiState.update {
+                it.copy(
+                    activeMeetingAnalysis = null,
+                    errorMessage = "Off-the-Record wipe completed: active notes & saved meeting buffer purged."
+                )
+            }
+        }
+    }
+
+    fun summarizeMediaUrl(url: String, focusNotes: String, watchLater: Boolean) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSummarizingMedia = true) }
+            try {
+                val res = MeetingMediaCopilotEngine.summarizeVideoOrPodcast(url, focusNotes)
+                withContext(Dispatchers.IO) {
+                    database.advancedModulesDao().insertVideoSummary(
+                        VideoSummaryEntity(
+                            videoUrl = res.videoUrl,
+                            title = res.title,
+                            chaptersMarkdown = res.chaptersMarkdown,
+                            takeawaysMarkdown = res.takeawaysMarkdown,
+                            obsidianExportMarkdown = res.obsidianExportMarkdown,
+                            isWatchLater = watchLater
+                        )
+                    )
+                }
+            } finally {
+                _uiState.update { it.copy(isSummarizingMedia = false) }
+            }
+        }
     }
 
     fun toggleVoiceOutput() {
@@ -1780,6 +2499,7 @@ class JarvisViewModel(
     fun toggleNoiseSuppression(enabled: Boolean) {
         _uiState.update { it.copy(isNoiseSuppressionEnabled = enabled) }
         audioRecorder?.setNoiseSuppression(enabled, _uiState.value.noiseSuppressionLevel)
+        speechRecognizerHelper?.setNoiseSuppression(enabled, _uiState.value.noiseSuppressionLevel)
         prefsManager.isNoiseSuppressionEnabled = enabled
     }
 
@@ -1787,7 +2507,46 @@ class JarvisViewModel(
         val clamped = level.coerceIn(0.1f, 1.0f)
         _uiState.update { it.copy(noiseSuppressionLevel = clamped) }
         audioRecorder?.setNoiseSuppression(_uiState.value.isNoiseSuppressionEnabled, clamped)
+        speechRecognizerHelper?.setNoiseSuppression(_uiState.value.isNoiseSuppressionEnabled, clamped)
         prefsManager.noiseSuppressionLevel = clamped
+    }
+
+    fun toggleVoiceIsolation(enabled: Boolean) {
+        _uiState.update { it.copy(isVoiceIsolationEnabled = enabled) }
+        audioRecorder?.setVoiceIsolation(enabled, _uiState.value.voiceIsolationLevel)
+        speechRecognizerHelper?.setVoiceIsolation(enabled, _uiState.value.voiceIsolationLevel)
+        prefsManager.isVoiceIsolationEnabled = enabled
+    }
+
+    fun setVoiceIsolationLevel(level: Float) {
+        val clamped = level.coerceIn(0.2f, 1.0f)
+        _uiState.update { it.copy(voiceIsolationLevel = clamped) }
+        audioRecorder?.setVoiceIsolation(_uiState.value.isVoiceIsolationEnabled, clamped)
+        speechRecognizerHelper?.setVoiceIsolation(_uiState.value.isVoiceIsolationEnabled, clamped)
+        prefsManager.voiceIsolationLevel = clamped
+    }
+
+    fun clearNoiseFilteredToast() {
+        _uiState.update { it.copy(noiseFilteredToast = null) }
+    }
+
+    fun setThemeMode(mode: String) {
+        val normalized = when (mode.uppercase()) {
+            "LIGHT" -> "LIGHT"
+            "SYSTEM" -> "SYSTEM"
+            else -> "DARK"
+        }
+        _uiState.update { it.copy(themeMode = normalized) }
+        prefsManager.themeMode = normalized
+    }
+
+    fun cycleThemeMode() {
+        val next = when (_uiState.value.themeMode.uppercase()) {
+            "DARK" -> "LIGHT"
+            "LIGHT" -> "SYSTEM"
+            else -> "DARK"
+        }
+        setThemeMode(next)
     }
 
     fun updateApiKey(newKey: String) {
@@ -2060,12 +2819,26 @@ class JarvisViewModel(
         }
     }
 
+    fun clearLocalCacheNow() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val snapshot = com.example.data.LocalStorageManager.clearLocalCache(getApplication(), database)
+            _uiState.update {
+                it.copy(
+                    localStorageLabel = snapshot.usageLabel,
+                    feedbackSubmittedMessage = "Local cache cleared (${snapshot.usageLabel}). Cloud prompts are safe."
+                )
+            }
+        }
+    }
+
     fun clearConversationHistory() {
         _uiState.update { it.copy(messages = emptyList()) }
         prefsManager.clearConversationHistory()
         viewModelScope.launch(Dispatchers.IO) {
             conversationRepository.clearHistory()
             cloudRepository?.clearAllConversations()
+            val snapshot = com.example.data.LocalStorageManager.measureStorage(getApplication())
+            _uiState.update { it.copy(localStorageLabel = snapshot.usageLabel) }
         }
     }
 

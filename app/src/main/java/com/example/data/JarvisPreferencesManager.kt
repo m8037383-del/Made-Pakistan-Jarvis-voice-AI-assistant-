@@ -47,6 +47,15 @@ class JarvisPreferencesManager(context: Context) {
         private const val KEY_MONITORED_WEBSITE_URL = "key_monitored_website_url"
         private const val KEY_PIN_LOCK_ENABLED = "key_pin_lock_enabled"
         private const val KEY_APP_ACCESS_PIN = "key_app_access_pin"
+        private const val KEY_SARCASM_LEVEL = "key_sarcasm_level"
+        private const val KEY_VERBOSITY_LEVEL = "key_verbosity_level"
+        private const val KEY_CUSTOM_PERSONA_PROMPT = "key_custom_persona_prompt"
+        private const val KEY_ANTI_ROBOTIC_GUARDRAILS = "key_anti_robotic_guardrails"
+        private const val KEY_NOCTURNAL_WHISPER = "key_nocturnal_whisper"
+        private const val KEY_NOCTURNAL_WHISPER_AUTO = "key_nocturnal_whisper_auto"
+        private const val KEY_VOICE_ISOLATION_ENABLED = "key_voice_isolation_enabled"
+        private const val KEY_VOICE_ISOLATION_LEVEL = "key_voice_isolation_level"
+        private const val KEY_THEME_MODE = "key_theme_mode"
     }
 
     // Optional manual API key override (Firebase AI Logic + App Check requires no API key)
@@ -71,6 +80,30 @@ class JarvisPreferencesManager(context: Context) {
     var selectedModelPersona: String
         get() = prefs.getString(KEY_MODEL_PERSONA, "JARVIS") ?: "JARVIS"
         set(value) { prefs.edit().putString(KEY_MODEL_PERSONA, value).commit() }
+
+    var sarcasmLevel: Int
+        get() = prefs.getInt(KEY_SARCASM_LEVEL, 20).coerceIn(0, 100)
+        set(value) { prefs.edit().putInt(KEY_SARCASM_LEVEL, value.coerceIn(0, 100)).commit() }
+
+    var verbosityLevel: String
+        get() = prefs.getString(KEY_VERBOSITY_LEVEL, "BALANCED") ?: "BALANCED"
+        set(value) { prefs.edit().putString(KEY_VERBOSITY_LEVEL, value).commit() }
+
+    var customPersonaPrompt: String
+        get() = prefs.getString(KEY_CUSTOM_PERSONA_PROMPT, "") ?: ""
+        set(value) { prefs.edit().putString(KEY_CUSTOM_PERSONA_PROMPT, value.trim()).commit() }
+
+    var isAntiRoboticGuardrailsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_ANTI_ROBOTIC_GUARDRAILS, true)
+        set(value) { prefs.edit().putBoolean(KEY_ANTI_ROBOTIC_GUARDRAILS, value).commit() }
+
+    var isNocturnalWhisperEnabled: Boolean
+        get() = prefs.getBoolean(KEY_NOCTURNAL_WHISPER, false)
+        set(value) { prefs.edit().putBoolean(KEY_NOCTURNAL_WHISPER, value).commit() }
+
+    var isNocturnalWhisperAuto: Boolean
+        get() = prefs.getBoolean(KEY_NOCTURNAL_WHISPER_AUTO, false)
+        set(value) { prefs.edit().putBoolean(KEY_NOCTURNAL_WHISPER_AUTO, value).commit() }
 
     var selectedAiModel: String
         get() {
@@ -120,8 +153,20 @@ class JarvisPreferencesManager(context: Context) {
         set(value) { prefs.edit().putBoolean(KEY_NOISE_SUPPRESSION_ENABLED, value).commit() }
 
     var noiseSuppressionLevel: Float
-        get() = prefs.getFloat(KEY_NOISE_SUPPRESSION_LEVEL, 0.70f)
+        get() = prefs.getFloat(KEY_NOISE_SUPPRESSION_LEVEL, 0.72f)
         set(value) { prefs.edit().putFloat(KEY_NOISE_SUPPRESSION_LEVEL, value.coerceIn(0.1f, 1.0f)).commit() }
+
+    var isVoiceIsolationEnabled: Boolean
+        get() = prefs.getBoolean(KEY_VOICE_ISOLATION_ENABLED, true)
+        set(value) { prefs.edit().putBoolean(KEY_VOICE_ISOLATION_ENABLED, value).commit() }
+
+    var voiceIsolationLevel: Float
+        get() = prefs.getFloat(KEY_VOICE_ISOLATION_LEVEL, 0.65f)
+        set(value) { prefs.edit().putFloat(KEY_VOICE_ISOLATION_LEVEL, value.coerceIn(0.2f, 1.0f)).commit() }
+
+    var themeMode: String
+        get() = prefs.getString(KEY_THEME_MODE, "DARK") ?: "DARK"
+        set(value) { prefs.edit().putString(KEY_THEME_MODE, value.uppercase()).commit() }
 
     var isRunInBackgroundEnabled: Boolean
         get() = prefs.getBoolean(KEY_RUN_IN_BACKGROUND, true)

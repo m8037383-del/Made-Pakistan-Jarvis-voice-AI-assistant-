@@ -39,6 +39,9 @@ interface ConversationDao {
     @Query("DELETE FROM conversations WHERE id NOT IN (SELECT id FROM conversations ORDER BY timestamp DESC, id DESC LIMIT 50)")
     suspend fun trimToLast50()
 
+    @Query("DELETE FROM conversations WHERE id NOT IN (SELECT id FROM conversations ORDER BY timestamp DESC, id DESC LIMIT :keepCount)")
+    suspend fun trimToLast(keepCount: Int)
+
     @Query("DELETE FROM conversations")
     suspend fun clearAll()
 }

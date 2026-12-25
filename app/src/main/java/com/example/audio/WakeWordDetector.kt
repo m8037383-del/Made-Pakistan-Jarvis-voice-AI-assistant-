@@ -92,9 +92,9 @@ class WakeWordDetector(
                 }
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeStr)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, localeStr)
-                // Optimize for quick spotting
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
             }
 
             speechRecognizer?.startListening(intent)

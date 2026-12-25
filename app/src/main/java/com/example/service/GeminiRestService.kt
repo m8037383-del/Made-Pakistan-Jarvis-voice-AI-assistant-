@@ -1,6 +1,7 @@
 package com.example.service
 
 import android.util.Log
+import com.example.data.model.AstraProjectEntity
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -77,7 +78,8 @@ class GeminiRestService(
         val normalized = selectedAiModel.lowercase()
         return when {
             normalized.contains("lite") -> LITE_MODEL_NAME
-            normalized.contains("argon") || normalized.contains("claude") || normalized.contains("chatgpt") -> PRO_MODEL_NAME
+            normalized.contains("gpt-live") -> DEFAULT_MODEL_NAME
+            normalized.contains("astra") || normalized.contains("argon") || normalized.contains("claude") || normalized.contains("chatgpt") -> PRO_MODEL_NAME
             else -> DEFAULT_MODEL_NAME
         }
     }
@@ -98,6 +100,12 @@ class GeminiRestService(
         websiteDefenseEnabled: Boolean = false,
         customMasterRules: List<String> = emptyList(),
         selectedAiModel: String = "Gemini 3.8 Flash",
+        sarcasmLevel: Int = 20,
+        verbosityLevel: String = "BALANCED",
+        customPersonaPrompt: String = "",
+        antiRoboticGuardrails: Boolean = true,
+        nocturnalWhisperActive: Boolean = false,
+        activeProject: AstraProjectEntity? = null,
         onStreamingChunk: (suspend (String) -> Unit)? = null
     ): GeminiRestResult = withContext(Dispatchers.IO) {
         val isHindi = language.lowercase().startsWith("hi") || userPrompt.any { it in '\u0900'..'\u097F' }
@@ -193,22 +201,42 @@ class GeminiRestService(
                 ""
             }
 
-            // System instructions: JARVIS Master Prompt v4.0 Engine
-            val systemPrompt = "You are JARVIS powered directly by Gemini Flash — the fast, capable, loyal personal AI assistant (Master Prompt v4.0 Edition). " +
+            val matrixDirective = GeminiLiveService.buildPersonaSystemInstruction(
+                PersonaMatrixConfig(
+                    personaName = modelPersona,
+                    sarcasmLevel = sarcasmLevel,
+                    verbosityLevel = verbosityLevel,
+                    customPersonaPrompt = customPersonaPrompt,
+                    antiRoboticGuardrails = antiRoboticGuardrails,
+                    nocturnalWhisperActive = nocturnalWhisperActive
+                )
+            )
+
+            val astraDirective = AstraEngine.buildAstraModelDirective(selectedAiModel, activeProject)
+            val astraContextSuffix = if (astraDirective.isNotBlank()) " $astraDirective" else ""
+
+            // System instructions: JARVIS Master Prompt v4.0 + Persona Matrix Engine + Astra/Project Context
+            val systemPrompt = "You are JARVIS powered directly by Gemini Flash (Master Prompt v4.0 + Persona Matrix). " +
+                "$matrixDirective " +
                 "Core Rule: Capture real intent immediately, pick the most direct path, deliver usable output cleanly, and suggest 1 next step only when helpful. " +
-                "Never use filler, robotic phrasing, or unnecessary lectures. Privacy Core: All storage stays local on the user's phone or encrypted under their account. " +
+                "Privacy Core: All storage stays local on the user's phone or encrypted under their account. " +
                 "KNOWLEDGE & RESEARCH RULE: Answer all questions, job/career advice, explanations, and research queries directly using Gemini Flash intelligence—give a fresh, specific, complete answer every time without repeating old answers. NEVER call search_google or send the user to Google unless they explicitly say 'open Google' or 'search on Google'. If the user asks for Deep Research or a multi-angle deep report, call open_deep_research. " +
-                "$modeDirective $personaInstruction$memoryContext$masterRulesContext $langRule " +
+                "$modeDirective $personaInstruction$memoryContext$masterRulesContext$astraContextSuffix $langRule " +
                 "Use the provided tools whenever an Android or defensive check action is needed."
 
-            val tokenLimit = if (detectedMode == "QUICK" && userPrompt.length < 60) 480 else 1500
+            val tokenLimit = when {
+                verbosityLevel.equals("CONCISE", true) || modelPersona.equals("Executive Concise", true) -> 240
+                verbosityLevel.equals("DETAILED", true) -> 2000
+                detectedMode == "QUICK" && userPrompt.length < 60 -> 480
+                else -> 1500
+            }
             val modelName = resolveModelName(selectedAiModel)
             // Touch lazy defaultModel to ensure Firebase.ai SDK is ready, then configure turn model
             defaultModel
             val configuredModel = Firebase.ai.generativeModel(
                 modelName = modelName,
                 generationConfig = generationConfig {
-                    temperature = 0.6f
+                    temperature = if (sarcasmLevel >= 50) 0.72f else 0.6f
                     topP = 0.95f
                     maxOutputTokens = tokenLimit
                 },

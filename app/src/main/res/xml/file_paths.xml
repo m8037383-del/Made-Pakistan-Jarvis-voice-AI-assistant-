@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-files-path name="jarvis_documents" path="Documents/" />
+    <files-path name="jarvis_internal_docs" path="jarvis_docs/" />
+</paths>

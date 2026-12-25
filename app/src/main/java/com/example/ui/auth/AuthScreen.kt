@@ -1,7 +1,10 @@
 package com.example.ui.auth
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.util.Log
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,10 +30,12 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,6 +48,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -50,7 +57,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -63,17 +69,12 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
-import com.example.ui.theme.JarvisCardBg
-import com.example.ui.theme.JarvisCardBorder
 import com.example.ui.theme.JarvisCyan
-import com.example.ui.theme.JarvisDarkNavy
+import com.example.ui.theme.JarvisGold
 import com.example.ui.theme.JarvisObsidian
-import com.example.ui.theme.JarvisPurple
 import com.example.ui.theme.JarvisStatusError
-import com.example.ui.theme.JarvisStatusReady
 import com.example.ui.theme.JarvisTextDim
-import com.example.ui.theme.JarvisTextPrimary
-import com.example.ui.theme.JarvisTextSecondary
+import com.example.ui.theme.LocalJarvisDarkTheme
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -86,9 +87,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
+private fun Context?.findActivity(): Activity? {
+    var ctx = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
+}
+
 suspend fun attemptAutoSignIn(context: Context): Boolean {
+    val activity = context.findActivity() ?: return false
     return try {
-        val credentialManager = CredentialManager.create(context)
+        val credentialManager = CredentialManager.create(activity)
         val googleIdOption = GetGoogleIdOption.Builder()
             .setFilterByAuthorizedAccounts(true)
             .setServerClientId(context.getString(R.string.default_web_client_id))
@@ -99,7 +110,7 @@ suspend fun attemptAutoSignIn(context: Context): Boolean {
             .addCredentialOption(googleIdOption)
             .build()
 
-        val result = credentialManager.getCredential(context, request)
+        val result = credentialManager.getCredential(activity, request)
         val credential = result.credential
         if (credential is CustomCredential &&
             credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
@@ -126,8 +137,10 @@ suspend fun attemptAutoSignIn(context: Context): Boolean {
 }
 
 suspend fun performInteractiveGoogleSignIn(context: Context): Result<Unit> {
+    val activity = context.findActivity()
+        ?: return Result.failure(IllegalStateException("Unable to locate Activity for Google Sign-In."))
     return try {
-        val credentialManager = CredentialManager.create(context)
+        val credentialManager = CredentialManager.create(activity)
         val signInWithGoogleOption = GetSignInWithGoogleOption.Builder(
             context.getString(R.string.default_web_client_id)
         ).build()
@@ -136,7 +149,7 @@ suspend fun performInteractiveGoogleSignIn(context: Context): Result<Unit> {
             .addCredentialOption(signInWithGoogleOption)
             .build()
 
-        val result = credentialManager.getCredential(context, request)
+        val result = credentialManager.getCredential(activity, request)
         val credential = result.credential
         if (credential is CustomCredential &&
             credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
@@ -183,6 +196,8 @@ fun AuthScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val cs = MaterialTheme.colorScheme
+    val isDark = LocalJarvisDarkTheme.current
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -197,32 +212,45 @@ fun AuthScreen(
     var selectedAuthLang by remember { mutableStateOf("en") }
 
     val loginHeadline = when (selectedAuthLang) {
-        "ur" -> "جاروس لاگ ان سسٹم"
-        "hi" -> "जार्विस लॉगिन सिस्टम"
-        "pa" -> "جاروس لاگ ان سسٹم"
-        else -> "JARVIS Login System"
+        "ur", "pa" -> "جاروس کلاؤڈ لاگ ان"
+        "hi" -> "जार्विस क्लाउड लॉगिन"
+        else -> "Sign in to JARVIS"
     }
     val loginSubtitle = when (selectedAuthLang) {
-        "ur" -> "اپنی چیٹس، یادداشت، کیپ کٹ AI ایڈٹس اور کلاؤڈ بیک اپ کو محفوظ بنانے کے لیے Google سے لاگ ان کریں۔"
-        "hi" -> "अपनी चैट, पर्सनल मेमोरी और क्लाउड सिंक को सुरक्षित रखने के लिए Google से लॉगिन करें।"
-        "pa" -> "اپنی چیٹس، یادداشت تے کلاؤڈ سنک نوں محفوظ کرن لئی Google نال لاگ ان کرو۔"
-        else -> "Sign in with Google to securely sync your JARVIS conversations, notes, CapCut edit presets, and personal memory."
+        "ur" -> "آپ کے تمام پرامپٹس اور چیٹس Firebase کلاؤڈ میں محفوظ رہیں گے — موبائل پر زیادہ سے زیادہ 100 MB کی ہلکی حد کے ساتھ۔"
+        "hi" -> "आपके सभी प्रॉम्प्ट और चैट Firebase क्लाउड में सेव रहेंगे — फोन स्टोरेज हमेशा 100 MB से नीचे हल्का रहेगा।"
+        "pa" -> "تہاڈے سارے پرامپٹ Firebase کلاؤڈ وچ محفوظ رہن گے — موبائل سٹوریج ہمیشہ 100 MB توں گھٹ۔"
+        else -> "All prompts, notes, and memory sync directly to Firebase Cloud so local phone storage stays lightweight under 100 MB."
     }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        JarvisObsidian,
-                        JarvisDarkNavy,
-                        JarvisObsidian
-                    )
+                Brush.linearGradient(
+                    colors = if (isDark) {
+                        listOf(Color(0xFF05080C), Color(0xFF0B121A), Color(0xFF060A0E))
+                    } else {
+                        listOf(cs.background, cs.surface, cs.background)
+                    }
                 )
             )
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            (if (isDark) JarvisCyan else cs.primary).copy(alpha = if (isDark) 0.14f else 0.08f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width / 2f, size.height * 0.25f),
+                        radius = size.minDimension * 0.72f
+                    ),
+                    radius = size.minDimension * 0.72f,
+                    center = Offset(size.width / 2f, size.height * 0.25f)
+                )
+            }
             .systemBarsPadding()
-            .padding(20.dp),
+            .padding(22.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -232,130 +260,137 @@ fun AuthScreen(
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Language selector pills for Login screen
+            // Language selector pills
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 listOf("en" to "EN", "ur" to "اردو", "hi" to "हिंदी", "pa" to "پنجابی").forEach { (code, label) ->
                     val active = selectedAuthLang == code
                     Surface(
                         onClick = { selectedAuthLang = code },
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (active) JarvisCyan.copy(alpha = 0.2f) else JarvisCardBg,
-                        modifier = Modifier
-                            .border(
-                                1.dp,
-                                if (active) JarvisCyan else JarvisCardBorder,
-                                RoundedCornerShape(10.dp)
-                            )
-                            .testTag("auth_lang_$code")
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (active) cs.primaryContainer else cs.surfaceVariant.copy(alpha = 0.6f),
+                        border = BorderStroke(
+                            width = if (active) 0.9.dp else 0.6.dp,
+                            color = if (active) cs.primary.copy(alpha = 0.68f) else cs.outlineVariant
+                        ),
+                        modifier = Modifier.testTag("auth_lang_$code")
                     ) {
                         Text(
                             text = label,
-                            color = if (active) JarvisCyan else JarvisTextSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            color = if (active) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
-            // Core JARVIS emblem
+            // Attached JARVIS brass & cyan arc-reactor emblem
             Box(
                 modifier = Modifier
-                    .size(84.dp)
+                    .size(112.dp)
                     .clip(CircleShape)
-                    .background(JarvisCyan.copy(alpha = 0.08f))
-                    .border(2.dp, JarvisCyan.copy(alpha = 0.55f), CircleShape),
+                    .border(
+                        width = 2.dp,
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                if (isDark) JarvisGold else cs.secondary,
+                                if (isDark) JarvisCyan else cs.primary,
+                                if (isDark) JarvisGold else cs.secondary
+                            )
+                        ),
+                        shape = CircleShape
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.img_jarvis_logo),
-                    contentDescription = "JARVIS Neural Core Emblem",
+                    painter = painterResource(id = R.drawable.jarvis_emblem_core),
+                    contentDescription = "JARVIS Core Emblem",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(72.dp)
+                        .fillMaxSize()
                         .clip(CircleShape)
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Text(
                 text = "JARVIS",
-                color = JarvisCyan,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.ExtraBold,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 4.sp
+                color = if (isDark) JarvisGold else cs.secondary,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 3.2.sp
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "MARK VII • SECURE LOGIN & CLOUD SYNC",
-                color = JarvisTextSecondary,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.5.sp
+                text = "CLOUD SYNC  •  LIGHTWEIGHT EDITION",
+                color = cs.primary,
+                style = MaterialTheme.typography.labelSmall,
+                letterSpacing = 1.4.sp
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             Surface(
-                color = JarvisCardBg,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, JarvisCardBorder, RoundedCornerShape(16.dp))
+                color = cs.surfaceVariant.copy(alpha = if (isDark) 0.72f else 0.92f),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(0.9.dp, cs.outline.copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
                         text = loginHeadline,
-                        color = JarvisTextPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        color = cs.onSurface,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         text = loginSubtitle,
-                        color = JarvisTextSecondary,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp
+                        color = cs.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                        lineHeight = 19.sp
                     )
 
                     AuthFeatureRow(
                         icon = Icons.Default.CloudDone,
-                        tint = JarvisCyan,
-                        text = "Real-time Firestore cloud sync across devices"
+                        tint = cs.primary,
+                        text = "Prompts & chats saved directly to Firebase Cloud"
+                    )
+                    AuthFeatureRow(
+                        icon = Icons.Default.Storage,
+                        tint = if (isDark) JarvisGold else cs.secondary,
+                        text = "Lightweight local cap (8 MB cache, under 100 MB total)"
                     )
                     AuthFeatureRow(
                         icon = Icons.Default.Psychology,
-                        tint = JarvisPurple,
-                        text = "Encrypted personal memory & Master Prompt rules"
+                        tint = cs.primary,
+                        text = "Private personal memory & rules synced securely"
                     )
                     AuthFeatureRow(
                         icon = Icons.Default.Security,
-                        tint = JarvisStatusReady,
-                        text = "Zero-trust per-user isolation enforced by rules"
+                        tint = if (isDark) JarvisGold else cs.secondary,
+                        text = "Per-user Google Sign-In isolation enforced by rules"
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             if (errorMessage != null) {
                 Surface(
                     color = JarvisStatusError.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, JarvisStatusError.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                        .padding(bottom = 2.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(0.9.dp, JarvisStatusError.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = errorMessage ?: "",
@@ -390,12 +425,12 @@ fun AuthScreen(
                     }
                 },
                 enabled = !isLoading,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = JarvisCyan,
-                    contentColor = JarvisObsidian,
-                    disabledContainerColor = JarvisCyan.copy(alpha = 0.45f),
-                    disabledContentColor = JarvisObsidian
+                    containerColor = cs.primary,
+                    contentColor = if (isDark) JarvisObsidian else Color.White,
+                    disabledContainerColor = cs.primary.copy(alpha = 0.45f),
+                    disabledContentColor = if (isDark) JarvisObsidian else Color.White
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -404,16 +439,15 @@ fun AuthScreen(
             ) {
                 if (isLoading) {
                     CircularProgressIndicator(
-                        color = JarvisObsidian,
+                        color = if (isDark) JarvisObsidian else Color.White,
                         strokeWidth = 2.5.dp,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = "INITIALIZING SECURE LINK...",
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 13.sp
+                        text = "Signing in…",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp
                     )
                 } else {
                     Icon(
@@ -424,7 +458,7 @@ fun AuthScreen(
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = "Sign in with Google",
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 15.sp
                     )
                 }
@@ -461,8 +495,9 @@ private fun AuthFeatureRow(
         Spacer(modifier = Modifier.width(10.dp))
         Text(
             text = text,
-            color = JarvisTextPrimary,
-            fontSize = 12.sp
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.bodySmall,
+            fontSize = 12.5.sp
         )
     }
 }

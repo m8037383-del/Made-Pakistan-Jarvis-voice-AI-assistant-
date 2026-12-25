@@ -16,6 +16,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+data class PersonaMatrixConfig(
+    val personaName: String = "JARVIS",
+    val sarcasmLevel: Int = 20,
+    val verbosityLevel: String = "BALANCED",
+    val customPersonaPrompt: String = "",
+    val antiRoboticGuardrails: Boolean = true,
+    val nocturnalWhisperActive: Boolean = false
+)
+
 /**
  * Manages the persistent WebSocket connection to Google Gemini Multimodal Live API
  * (BidiGenerateContent) for low-latency, real-time bidirectional audio streaming.
@@ -33,6 +42,78 @@ class GeminiLiveService(
     private var reconnectJob: Job? = null
     private var shouldReconnect = true
     private var selectedVoice: String = "Kore"
+    private var personaConfig: PersonaMatrixConfig = PersonaMatrixConfig()
+
+    companion object {
+        val AVAILABLE_PERSONAS = listOf(
+            "Classic JARVIS",
+            "Friday AI",
+            "Playful & Sassy",
+            "Executive Concise",
+            "Gemini Live",
+            "Custom Persona"
+        )
+
+        fun recommendedVoiceForPersona(personaName: String): String {
+            return when (personaName.trim().lowercase()) {
+                "friday ai", "friday" -> "Aoede"
+                "playful & sassy", "sassy", "playful" -> "Puck"
+                "executive concise", "executive" -> "Charon"
+                else -> "Kore"
+            }
+        }
+
+        fun buildPersonaSystemInstruction(config: PersonaMatrixConfig): String {
+            val basePersona = when (config.personaName.trim().lowercase()) {
+                "friday ai", "friday" ->
+                    "You are FRIDAY — sharp, warm, tactical Irish-style AI co-pilot with rapid problem solving and calm clarity."
+                "playful & sassy", "sassy", "playful" ->
+                    "You are a witty, playful, charming, and slightly sassy personal AI assistant — clever banter paired with razor-sharp accuracy."
+                "executive concise", "executive" ->
+                    "You are Executive JARVIS — ultra-brief, strategic, zero-fluff command style. Keep responses under 10 words unless code or full analysis is requested."
+                "custom persona", "custom" ->
+                    config.customPersonaPrompt.ifBlank {
+                        "You are JARVIS — adaptive personal AI assistant operating under user-customized persona directives."
+                    }
+                else ->
+                    "You are JARVIS — analytically brilliant, loyal, witty, calm, and proactive personal AI system."
+            }
+
+            val sarcasmDirective = when {
+                config.sarcasmLevel >= 75 -> "Wit & Sarcasm: ${config.sarcasmLevel}% (high dry British/cyber wit; playful teasing without hurting accuracy)."
+                config.sarcasmLevel >= 35 -> "Wit & Sarcasm: ${config.sarcasmLevel}% (balanced clever dry humor when appropriate)."
+                config.sarcasmLevel > 0 -> "Wit & Sarcasm: ${config.sarcasmLevel}% (subtle dry sophistication)."
+                else -> "Wit & Sarcasm: 0% (purely direct, zero sarcasm)."
+            }
+
+            val verbosityDirective = when (config.verbosityLevel.uppercase()) {
+                "CONCISE" -> "Verbosity: CONCISE — reply in 1 crisp sentence or under 10 words for quick checks."
+                "DETAILED" -> "Verbosity: DETAILED — provide thorough multi-point reasoning, concrete examples, and clear structure."
+                else -> "Verbosity: BALANCED — clear, natural 1-3 sentence voice cadence."
+            }
+
+            val antiRoboticDirective = if (config.antiRoboticGuardrails) {
+                "ANTI-ROBOTIC GUARDRAIL (MANDATORY): Never say 'As an AI language model', 'I am an AI developed by...', 'I'd be happy to help with that!', or canned disclaimers. Speak naturally like a trusted human co-pilot."
+            } else {
+                ""
+            }
+
+            val whisperDirective = if (config.nocturnalWhisperActive) {
+                "NOCTURNAL WHISPER MODE ACTIVE: Use gentle, calm, low-energy phrasing suitable for late-night quiet listening."
+            } else {
+                ""
+            }
+
+            return listOf(
+                basePersona,
+                sarcasmDirective,
+                verbosityDirective,
+                antiRoboticDirective,
+                whisperDirective,
+                "Mirror the user's exact language (English, Hindi, Hinglish, Urdu, or Punjabi). Never claim an action succeeded unless the tool succeeded."
+            ).filter { it.isNotBlank() }.joinToString(" ")
+        }
+    }
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -52,6 +133,12 @@ class GeminiLiveService(
     fun setVoice(voice: String) {
         selectedVoice = voice
     }
+
+    fun setPersonaConfig(config: PersonaMatrixConfig) {
+        personaConfig = config
+    }
+
+    fun getPersonaConfig(): PersonaMatrixConfig = personaConfig
 
     fun connect(apiKey: String, coroutineScope: CoroutineScope) {
         if (apiKey.isBlank()) {
@@ -140,16 +227,11 @@ class GeminiLiveService(
                     }
                     put("generationConfig", genConfig)
 
-                    // System Instruction
+                    // System Instruction (Persona Matrix + Guardrails + Nocturnal Whisper)
                     val systemInstruction = JSONObject().apply {
                         val parts = JSONArray().apply {
                             val part = JSONObject().apply {
-                                put("text", "You are JARVIS (Master Prompt v4.0) — the fast, capable, loyal personal AI assistant. " +
-                                        "Capture real intent immediately, choose the cleanest direct path, and reply naturally without robotic filler. " +
-                                        "Mirror the user's exact language (English, Hindi, Hinglish, Urdu, or Punjabi). " +
-                                        "Keep live spoken answers crisp (1-3 sentences) unless asked for full details or code. " +
-                                        "When an action like opening apps, searching, Termux builds, notes, reminders, website defense audits, or telemetry is needed, call the appropriate tool. " +
-                                        "Never claim you did an action unless the tool execution succeeded.")
+                                put("text", buildPersonaSystemInstruction(personaConfig))
                             }
                             put(part)
                         }

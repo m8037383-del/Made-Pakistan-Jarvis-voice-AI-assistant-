@@ -62,7 +62,7 @@ class ConversationRepository(private val conversationDao: ConversationDao) {
     }
 
     suspend fun saveMessage(message: ChatMessageItem): Long {
-        return conversationDao.insertMessage(
+        val id = conversationDao.insertMessage(
             ConversationEntity(
                 id = message.id,
                 role = message.role,
@@ -71,6 +71,8 @@ class ConversationRepository(private val conversationDao: ConversationDao) {
                 actionBadge = message.actionBadge
             )
         )
+        conversationDao.trimToLast(com.example.data.LocalStorageManager.MAX_LOCAL_CONVERSATIONS)
+        return id
     }
 
     suspend fun saveExchange(userMessage: ChatMessageItem, assistantMessage: ChatMessageItem?) {
@@ -92,6 +94,7 @@ class ConversationRepository(private val conversationDao: ConversationDao) {
                 )
             )
         }
+        conversationDao.trimToLast(com.example.data.LocalStorageManager.MAX_LOCAL_CONVERSATIONS)
     }
 
     suspend fun syncAllIfEmpty(messages: List<ChatMessageItem>) {

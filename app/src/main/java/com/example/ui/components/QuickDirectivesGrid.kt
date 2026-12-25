@@ -1,8 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,51 +16,37 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MovieCreation
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.JarvisCardBg
-import com.example.ui.theme.JarvisCardBorder
-import com.example.ui.theme.JarvisCrimson
-import com.example.ui.theme.JarvisCyan
 import com.example.ui.theme.JarvisEmerald
-import com.example.ui.theme.JarvisGold
-import com.example.ui.theme.JarvisObsidian
-import com.example.ui.theme.JarvisPurple
-import com.example.ui.theme.JarvisTextDim
-import com.example.ui.theme.JarvisTextPrimary
-import com.example.ui.theme.JarvisTextSecondary
+import com.example.ui.theme.LocalJarvisDarkTheme
 
 @Composable
 fun QuickDirectivesGrid(
@@ -78,46 +63,109 @@ fun QuickDirectivesGrid(
     onOpenDeepResearch: () -> Unit,
     onOpenProductHunter: () -> Unit,
     onOpenSuperpowers: () -> Unit,
+    onOpenSuite2: () -> Unit = {},
+    onOpenAstra: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val quotes = listOf(
-        "The best way to predict the future is to create it.",
-        "Precision, logic, and intelligence at your service, Boss.",
-        "Empowering human potential through sovereign AI.",
-        "Always one step ahead. How may I assist you today?"
-    )
-    var quoteIndex by remember { mutableIntStateOf(0) }
+    val isDark = LocalJarvisDarkTheme.current
+    val cs = MaterialTheme.colorScheme
+    val liveGreen = if (isDark) JarvisEmerald else Color(0xFF2B8A66)
+
+    val isUrdu = selectedLanguage == "ur" || selectedLanguage == "pa"
+    val isHindi = selectedLanguage == "hi"
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp)
+            .padding(horizontal = 16.dp)
             .testTag("quick_directives_grid")
     ) {
-        // 4 Main Feature Cards (2x2 Grid with uniform row heights)
+        val astraSubtitle = when {
+            isUrdu -> "ایسٹرا ماڈل، پرسنل ڈاٹس، لانگ رن اور پروجیکٹس"
+            isHindi -> "Astra मॉडल, पर्सनल Dots, लॉन्ग-रन और प्रोजेक्ट्स"
+            else -> "Dots Agents, Intelligent UI, Long-Run & Coder"
+        }
+
+        Surface(
+            onClick = onOpenAstra,
+            shape = RoundedCornerShape(18.dp),
+            color = cs.primaryContainer.copy(alpha = if (isDark) 0.55f else 0.72f),
+            border = BorderStroke(0.75.dp, cs.outlineVariant.copy(alpha = 0.7f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("directive_card_astra_hub")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(cs.surface),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AutoAwesome,
+                        contentDescription = "GPT-6.3 Astra & Dots",
+                        tint = cs.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "GPT-6.3 Astra & Dots",
+                        color = cs.onPrimaryContainer,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = astraSubtitle,
+                        color = cs.onPrimaryContainer.copy(alpha = 0.78f),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = cs.onPrimaryContainer.copy(alpha = 0.65f),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(IntrinsicSize.Max),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            DirectiveCard(
+            DirectiveBentoCard(
                 title = "Voice Mode",
-                subtitle = if (isVoiceActive) "Listening Active" else "Holographic Orb",
+                subtitle = if (isVoiceActive) "Listening live" else "Hands-free session",
                 icon = Icons.Default.GraphicEq,
-                iconColor = if (isVoiceActive) Color(0xFF00E676) else JarvisCyan,
+                accent = if (isVoiceActive) liveGreen else cs.onSurfaceVariant,
                 badgeText = if (isVoiceActive) "LIVE" else null,
                 onClick = onToggleVoiceMode,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
             )
-            DirectiveCard(
+            DirectiveBentoCard(
                 title = "Neural Lens",
-                subtitle = "Object Scan",
+                subtitle = "Scan & analyze",
                 icon = Icons.Default.CameraAlt,
-                iconColor = Color(0xFFFF5252),
-                badgeText = "VISION",
+                accent = cs.onSurfaceVariant,
                 onClick = onOpenNeuralLens,
                 modifier = Modifier
                     .weight(1f)
@@ -133,23 +181,21 @@ fun QuickDirectivesGrid(
                 .height(IntrinsicSize.Max),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            DirectiveCard(
+            DirectiveBentoCard(
                 title = "AMOLED Map",
-                subtitle = "Vector Guide",
+                subtitle = "Vector radar",
                 icon = Icons.Default.Explore,
-                iconColor = JarvisGold,
-                badgeText = "RADAR",
+                accent = cs.onSurfaceVariant,
                 onClick = onOpenAmoledMap,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
             )
-            DirectiveCard(
+            DirectiveBentoCard(
                 title = "Aura Control",
-                subtitle = "Settings & Orb",
+                subtitle = "Orb & themes",
                 icon = Icons.Default.Tune,
-                iconColor = JarvisPurple,
-                badgeText = "AURA",
+                accent = cs.onSurfaceVariant,
                 onClick = onOpenAuraControl,
                 modifier = Modifier
                     .weight(1f)
@@ -159,289 +205,142 @@ fun QuickDirectivesGrid(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        val isUrdu = selectedLanguage == "ur" || selectedLanguage == "pa"
-        val isHindi = selectedLanguage == "hi"
-        val securityIconColor = when {
-            isDefenseLockedByMisuse -> JarvisCrimson
-            isEthicalSecurityOn -> JarvisEmerald
-            else -> JarvisEmerald.copy(alpha = 0.85f)
-        }
-        val securityBadge = when {
-            isDefenseLockedByMisuse -> "AUTO-OFF"
-            isEthicalSecurityOn -> "ON • DEFENSE"
-            else -> "ETHICAL"
-        }
-        val securitySubtitle = when {
-            isDefenseLockedByMisuse -> when {
-                isUrdu -> "غلط استعمال پر آٹو آف • صرف قانونی تحفظ و آڈٹ"
-                isHindi -> "दुरुपयोग पर ऑटो-OFF • केवल वैध सुरक्षा बचाव"
-                else -> "Auto-OFF: Misuse blocked (Authorized defense only)"
-            }
-            isEthicalSecurityOn -> when {
-                isUrdu -> "سائبر ڈیفنس موڈ آن ہے • غلط استعمال پر آٹو بند"
-                isHindi -> "एथिकल डिफेंस मोड ON • दुरुपयोग पर ऑटो-बंद"
-                else -> "Defense Mode ON • Authorized Audit & Auto-Shutdown Guard"
-            }
-            else -> when {
-                isUrdu -> "ایتھیکل سیکیورٹی موڈ • آن کرنے کے لیے کلک کریں"
-                isHindi -> "एथिकल सिक्योरिटी मोड • चालू करने के लिए क्लिक करें"
-                else -> "Cyber Defense & Website Security • Tap to turn ON"
-            }
-        }
-
-        DirectiveCard(
-            title = "Ethical Security",
-            subtitle = securitySubtitle,
-            icon = if (isDefenseLockedByMisuse) Icons.Default.Security else Icons.Default.Shield,
-            iconColor = securityIconColor,
-            badgeText = securityBadge,
-            borderColor = when {
-                isDefenseLockedByMisuse -> JarvisCrimson.copy(alpha = 0.7f)
-                isEthicalSecurityOn -> JarvisEmerald.copy(alpha = 0.75f)
-                else -> JarvisCardBorder
-            },
-            containerColor = when {
-                isDefenseLockedByMisuse -> JarvisCrimson.copy(alpha = 0.08f)
-                isEthicalSecurityOn -> JarvisEmerald.copy(alpha = 0.09f)
-                else -> JarvisCardBg
-            },
-            onClick = onActivateEthicalSecurity,
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = cs.surfaceVariant.copy(alpha = 0.45f),
+            border = BorderStroke(0.75.dp, cs.outlineVariant.copy(alpha = 0.7f)),
             modifier = Modifier.fillMaxWidth()
-        )
+        ) {
+            Column {
+                val securityAccent = when {
+                    isDefenseLockedByMisuse -> cs.error
+                    isEthicalSecurityOn -> liveGreen
+                    else -> cs.onSurfaceVariant
+                }
+                val securityBadge = when {
+                    isDefenseLockedByMisuse -> "LOCKED"
+                    isEthicalSecurityOn -> "ON"
+                    else -> "ETHICAL"
+                }
+                val securitySubtitle = when {
+                    isDefenseLockedByMisuse -> if (isUrdu) "غلط استعمال پر آٹو بند" else "Auto-OFF guard active"
+                    isEthicalSecurityOn -> if (isUrdu) "سائبر ڈیفنس موڈ آن ہے" else "Authorized defense mode ON"
+                    else -> if (isUrdu) "ایتھیکل سیکیورٹی اور ویب سائٹ آڈٹ" else "Cyber defense & security audit"
+                }
+
+                FeatureListRow(
+                    title = "Ethical Security",
+                    subtitle = securitySubtitle,
+                    icon = if (isDefenseLockedByMisuse) Icons.Default.Security else Icons.Default.Shield,
+                    accent = securityAccent,
+                    badge = securityBadge,
+                    testTag = "directive_card_ethical_security",
+                    onClick = onActivateEthicalSecurity
+                )
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    thickness = 0.6.dp,
+                    color = cs.outlineVariant.copy(alpha = 0.6f)
+                )
+
+                val capCutSubtitle = when {
+                    isUrdu -> "ویڈیو اور فوٹو AI ایڈٹنگ اسٹوڈیو"
+                    isHindi -> "वीडियो और फोटो AI एडिटिंग स्टूडियो"
+                    else -> "AI video, reels & photo editor"
+                }
+                FeatureListRow(
+                    title = "CapCut AI Editing",
+                    subtitle = capCutSubtitle,
+                    icon = Icons.Default.MovieCreation,
+                    accent = cs.onSurfaceVariant,
+                    badge = "AI EDITOR",
+                    testTag = "directive_card_capcut_ai_editing",
+                    onClick = onOpenCapCutEditing
+                )
+            }
+        }
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        val capCutAccent = Color(0xFFFF4081)
-        val capCutSubtitle = when {
-            isUrdu -> "کیپ کٹ AI ایڈٹنگ • ریلز، بیٹ سنک، کلر گریڈ اور کلپ لانچ"
-            isHindi -> "CapCut AI एडिटिंग • रील्स, कलर ग्रेड, स्लो-मो और ऐप लॉन्च"
-            else -> "All-styles AI Video & Photo Editing • Launch CapCut"
-        }
-
-        DirectiveCard(
-            title = "CapCut AI Editing",
-            subtitle = capCutSubtitle,
-            icon = Icons.Default.MovieCreation,
-            iconColor = capCutAccent,
-            badgeText = "AI EDITOR",
-            borderColor = capCutAccent.copy(alpha = 0.6f),
-            containerColor = capCutAccent.copy(alpha = 0.08f),
-            onClick = onOpenCapCutEditing,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Quick Directives Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "QUICK DIRECTIVES",
-                color = JarvisTextDim,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.sp
-            )
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        // Horizontal Quick Action Pills
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Deep Research Pill
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(JarvisCyan.copy(alpha = 0.16f))
-                    .border(1.dp, JarvisCyan.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                    .clickable { onOpenDeepResearch() }
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
-                    .testTag("deep_research_pill")
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Deep Research",
-                        tint = JarvisCyan,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Deep Research",
-                        color = JarvisCyan,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-            }
-
-            // 80 Superpowers Hub Pill
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(JarvisPurple.copy(alpha = 0.16f))
-                    .border(1.dp, JarvisPurple.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                    .clickable { onOpenSuperpowers() }
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
-                    .testTag("superpowers_hub_pill")
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.AutoAwesome,
-                        contentDescription = "95 Superpowers",
-                        tint = JarvisPurple,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "95 AI Superpowers 🚀",
-                        color = JarvisPurple,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-            }
-
-            // Product Hunter Pill
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(JarvisGold.copy(alpha = 0.16f))
-                    .border(1.dp, JarvisGold.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                    .clickable { onOpenProductHunter() }
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
-                    .testTag("product_hunter_pill")
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.ShoppingBag,
-                        contentDescription = "Product Hunter",
-                        tint = JarvisGold,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Product Hunter",
-                        color = JarvisGold,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Predictive / Motivational Quote Ticker Card
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(JarvisCardBg)
-                .border(1.dp, JarvisCardBorder, RoundedCornerShape(12.dp))
-                .clickable {
-                    quoteIndex = (quoteIndex + 1) % quotes.size
-                }
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFFF5252))
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = quotes[quoteIndex],
-                    color = JarvisTextSecondary,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.weight(1f)
-                )
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = "Next Quote",
-                    tint = JarvisTextDim,
-                    modifier = Modifier.size(14.dp)
-                )
-            }
+            QuickExploreChip(
+                label = "Deep Research",
+                icon = Icons.Default.Search,
+                testTag = "deep_research_pill",
+                onClick = onOpenDeepResearch
+            )
+            QuickExploreChip(
+                label = "95 Superpowers",
+                icon = Icons.Default.AutoAwesome,
+                testTag = "superpowers_hub_pill",
+                onClick = onOpenSuperpowers
+            )
+            QuickExploreChip(
+                label = "Product Hunter",
+                icon = Icons.Default.ShoppingBag,
+                testTag = "product_hunter_pill",
+                onClick = onOpenProductHunter
+            )
+            QuickExploreChip(
+                label = "AI Suite 2.0",
+                icon = Icons.Default.AutoAwesome,
+                testTag = "ai_suite_2_pill",
+                onClick = onOpenSuite2
+            )
         }
     }
 }
 
 @Composable
-private fun DirectiveCard(
+private fun DirectiveBentoCard(
     title: String,
     subtitle: String,
     icon: ImageVector,
-    iconColor: Color,
+    accent: Color,
     badgeText: String? = null,
-    borderColor: Color = JarvisCardBorder,
-    containerColor: Color = JarvisCardBg,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(containerColor)
-            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-            .testTag("directive_card_${title.lowercase().replace(" ", "_")}")
+    val cs = MaterialTheme.colorScheme
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = cs.surfaceVariant.copy(alpha = 0.45f),
+        border = BorderStroke(0.75.dp, cs.outlineVariant.copy(alpha = 0.7f)),
+        modifier = modifier.testTag("directive_card_${title.lowercase().replace(" ", "_")}")
     ) {
-        Column {
+        Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(iconColor.copy(alpha = 0.16f))
-                        .border(1.dp, iconColor.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = title,
-                        tint = iconColor,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = accent,
+                    modifier = Modifier.size(20.dp)
+                )
 
                 if (badgeText != null) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(iconColor.copy(alpha = 0.16f))
-                            .border(0.7.dp, iconColor.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                            .background(cs.primaryContainer)
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = badgeText,
-                            color = iconColor,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
+                            color = cs.onPrimaryContainer,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 9.sp
                         )
                     }
                 }
@@ -451,20 +350,126 @@ private fun DirectiveCard(
 
             Text(
                 text = title,
-                color = JarvisTextPrimary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
+                color = cs.onSurface,
+                style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                color = JarvisTextSecondary,
-                fontSize = 11.sp,
-                maxLines = 2,
+                color = cs.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun FeatureListRow(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accent: Color,
+    badge: String?,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+
+    Surface(
+        onClick = onClick,
+        color = Color.Transparent,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = accent,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = cs.onSurface,
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    text = subtitle,
+                    color = cs.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (badge != null) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(cs.surface)
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = badge,
+                        color = cs.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 9.sp
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = cs.onSurfaceVariant.copy(alpha = 0.5f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickExploreChip(
+    label: String,
+    icon: ImageVector,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = cs.surfaceVariant.copy(alpha = 0.55f),
+        border = BorderStroke(0.75.dp, cs.outlineVariant.copy(alpha = 0.7f)),
+        modifier = Modifier.testTag(testTag)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = cs.onSurfaceVariant,
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                color = cs.onSurface,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium
             )
         }
     }

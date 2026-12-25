@@ -2,6 +2,7 @@ package com.example.firebase
 
 import android.content.Context
 import com.example.R
+import com.example.data.LocalStorageManager
 import com.example.data.model.NoteEntity
 import com.example.data.model.PersonalMemoryEntity
 import com.example.data.model.ReminderEntity
@@ -13,7 +14,9 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.PersistentCacheSettings
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
@@ -31,8 +34,10 @@ class JarvisCloudRepository(
     private val auth: FirebaseAuth = Firebase.auth
 ) {
     constructor(context: Context) : this(
-        db = FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
+        db = configureLightweightFirestore(
+            FirebaseFirestore.getInstance(
+                context.applicationContext.getString(R.string.firestore_database_id)
+            )
         ),
         auth = Firebase.auth
     )
@@ -40,6 +45,24 @@ class JarvisCloudRepository(
     companion object {
         private val VALID_LANGUAGES = setOf("auto", "en", "ur", "pa", "hi")
         private val VALID_COMMAND_MODES = setOf("AUTO", "QUICK", "DETAIL", "BUILD", "TERMUX", "DEFENSE")
+
+        /**
+         * Caps Firestore on-device disk cache to 8 MB (instead of default 100 MB)
+         * so all prompts stay cloud-backed without bloating phone storage.
+         */
+        fun configureLightweightFirestore(db: FirebaseFirestore): FirebaseFirestore {
+            runCatching {
+                val settings = FirebaseFirestoreSettings.Builder()
+                    .setLocalCacheSettings(
+                        PersistentCacheSettings.newBuilder()
+                            .setSizeBytes(LocalStorageManager.MAX_FIRESTORE_CACHE_BYTES)
+                            .build()
+                    )
+                    .build()
+                db.firestoreSettings = settings
+            }
+            return db
+        }
 
         internal fun normalizeLanguage(lang: String): String {
             val normalized = lang.lowercase().trim()
@@ -125,7 +148,7 @@ class JarvisCloudRepository(
             }
     }
 
-    fun observeConversations(limit: Long = 50): Flow<List<CloudConversation>> {
+    fun observeConversations(limit: Long = LocalStorageManager.MAX_LOCAL_CONVERSATIONS.toLong()): Flow<List<CloudConversation>> {
         val uid = requireUserId()
         val path = "users/$uid/conversations"
         return conversationsRef(uid)

@@ -28,11 +28,15 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -99,7 +103,11 @@ fun SettingsSheet(
     speechRate: Float,
     speechPitch: Float,
     isNoiseSuppressionEnabled: Boolean = true,
-    noiseSuppressionLevel: Float = 0.70f,
+    noiseSuppressionLevel: Float = 0.72f,
+    isVoiceIsolationEnabled: Boolean = true,
+    voiceIsolationLevel: Float = 0.65f,
+    themeMode: String = "DARK",
+    onThemeModeSelected: (String) -> Unit = {},
     selectedAiModel: String = "Gemini 3.8 Flash",
     isRunInBackgroundEnabled: Boolean = true,
     isMissedCallAlertEnabled: Boolean = true,
@@ -123,6 +131,8 @@ fun SettingsSheet(
     onSpeechPitchChanged: (Float) -> Unit,
     onNoiseSuppressionToggled: (Boolean) -> Unit = {},
     onNoiseSuppressionLevelChanged: (Float) -> Unit = {},
+    onToggleVoiceIsolation: (Boolean) -> Unit = {},
+    onVoiceIsolationLevelChanged: (Float) -> Unit = {},
     onContinuousListeningToggled: (Boolean) -> Unit,
     onBargeInSensitivityChanged: (Float) -> Unit,
     onWakeWordToggled: (Boolean) -> Unit,
@@ -135,6 +145,8 @@ fun SettingsSheet(
     userDisplayName: String? = null,
     userEmail: String? = null,
     isCloudSyncActive: Boolean = false,
+    localStorageLabel: String = "Lightweight Cloud Mode (95 MB max)",
+    onClearLocalCache: () -> Unit = {},
     onSignOut: () -> Unit = {},
     commandMode: String = "AUTO",
     isWebsiteDefenseEnabled: Boolean = false,
@@ -150,6 +162,18 @@ fun SettingsSheet(
     onAddMasterRule: (String) -> Unit = {},
     onDeleteMasterRule: (Long) -> Unit = {},
     onEmergencyStop: () -> Unit = {},
+    sarcasmLevel: Int = 20,
+    verbosityLevel: String = "BALANCED",
+    customPersonaPrompt: String = "",
+    antiRoboticGuardrails: Boolean = true,
+    isNocturnalWhisperEnabled: Boolean = false,
+    isNocturnalWhisperAuto: Boolean = false,
+    onSarcasmLevelChanged: (Int) -> Unit = {},
+    onVerbosityLevelChanged: (String) -> Unit = {},
+    onCustomPersonaPromptChanged: (String) -> Unit = {},
+    onAntiRoboticGuardrailsToggled: (Boolean) -> Unit = {},
+    onNocturnalWhisperToggled: (Boolean) -> Unit = {},
+    onNocturnalWhisperAutoToggled: (Boolean) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -157,9 +181,10 @@ fun SettingsSheet(
     var currentVolume by remember { mutableFloatStateOf(speechVolume) }
     var currentSensitivity by remember { mutableFloatStateOf(bargeInSensitivity) }
     var currentWakeSensitivity by remember { mutableFloatStateOf(wakeWordSensitivity) }
-    var currentNoiseLevel by remember { mutableFloatStateOf(noiseSuppressionLevel) }
     var currentRate by remember { mutableFloatStateOf(speechRate) }
     var currentPitch by remember { mutableFloatStateOf(speechPitch) }
+    var currentSarcasm by remember { mutableFloatStateOf(sarcasmLevel.toFloat()) }
+    var customPersonaDraft by remember { mutableStateOf(customPersonaPrompt) }
     var keySavedMessage by remember { mutableStateOf<String?>(null) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
 
@@ -176,13 +201,16 @@ fun SettingsSheet(
         onDismiss()
     }
 
+    val cs = MaterialTheme.colorScheme
+
     ModalBottomSheet(
         onDismissRequest = {
             onSaveApiKey(customKey.trim())
             onDismiss()
         },
         sheetState = sheetState,
-        containerColor = JarvisDarkNavy
+        containerColor = cs.surface,
+        contentColor = cs.onSurface
     ) {
         Column(
             modifier = Modifier
@@ -205,36 +233,37 @@ fun SettingsSheet(
                             onSaveApiKey(customKey.trim())
                             onDismiss()
                         },
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(JarvisCyan.copy(alpha = 0.15f))
-                            .border(1.dp, JarvisCyan.copy(alpha = 0.45f), CircleShape)
-                            .testTag("settings_back_button")
+                        modifier = Modifier.testTag("settings_back_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back / वापस",
-                            tint = JarvisCyan,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(cs.primaryContainer)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = cs.onPrimaryContainer,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
 
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
 
                     Column {
                         Text(
-                            text = "SETTINGS (सेटिंग्स)",
-                            color = JarvisCyan,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            letterSpacing = 1.sp
+                            text = "Settings",
+                            color = cs.onSurface,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Voice engine, background service & missed call alerts",
-                            color = JarvisTextSecondary,
-                            fontSize = 11.sp
+                            text = "Theme, voice engine & background alerts",
+                            color = cs.onSurfaceVariant,
+                            fontSize = 11.5.sp
                         )
                     }
                 }
@@ -269,6 +298,14 @@ fun SettingsSheet(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
+
+            // Theme Appearance Selector (Dark / Light / System)
+            ThemeModeSection(
+                themeMode = themeMode,
+                onThemeModeSelected = onThemeModeSelected
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
 
             // 0. Firebase Cloud Account & Sync Status
             if (isCloudSyncActive || !userEmail.isNullOrBlank()) {
@@ -360,6 +397,46 @@ fun SettingsSheet(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "Sign Out",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Lightweight local storage budget row (prompts backed up to Firebase Cloud)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Local Cache: $localStorageLabel",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "8 MB Firestore cap • All prompts stored in Firebase Cloud",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 10.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        androidx.compose.material3.TextButton(
+                            onClick = onClearLocalCache,
+                            modifier = Modifier.testTag("clear_local_cache_button")
+                        ) {
+                            Text(
+                                text = "Clear",
+                                color = MaterialTheme.colorScheme.primary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -844,14 +921,15 @@ fun SettingsSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 4. AI Model Persona
+            // 4. Personality Matrix, Sarcasm Dial & Nocturnal Whisper Mode
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(JarvisCardBg)
-                    .border(1.dp, JarvisCardBorder, RoundedCornerShape(12.dp))
+                    .border(1.dp, JarvisCyan.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
                     .padding(14.dp)
+                    .testTag("settings_personality_matrix_section")
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
@@ -862,7 +940,7 @@ fun SettingsSheet(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "AI MODEL PERSONA",
+                        text = "PERSONALITY MATRIX & GUARDRAILS",
                         color = JarvisCyan,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
@@ -873,21 +951,26 @@ fun SettingsSheet(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 val personas = listOf(
-                    "JARVIS" to "Stark Industries neural AI persona with multilingual fluency",
-                    "Gemini Live" to "Ultra-low-latency 24kHz native audio stream"
+                    "JARVIS" to "Classic Tony Stark analytical AI co-pilot (Voice: Kore)",
+                    "Friday AI" to "Warm, rapid-response tactical co-pilot (Voice: Aoede)",
+                    "Playful & Sassy" to "Witty, playful, charming & clever banter (Voice: Puck)",
+                    "Executive Concise" to "Ultra-brief <10 word tactical commands (Voice: Charon)",
+                    "Gemini Live" to "Ultra-low-latency 24kHz native audio stream",
+                    "Custom Persona" to "Define your own custom persona directive below"
                 )
 
                 for ((pName, pDesc) in personas) {
-                    val isSelected = selectedModelPersona == pName
+                    val isSelected = selectedModelPersona.equals(pName, ignoreCase = true)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp)
+                            .padding(vertical = 3.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (isSelected) JarvisCyan.copy(alpha = 0.18f) else Color.Transparent)
                             .border(1.dp, if (isSelected) JarvisCyan else Color.Transparent, RoundedCornerShape(8.dp))
                             .clickable { onModelPersonaChanged(pName) }
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                            .testTag("persona_option_${pName.lowercase().replace(" ", "_").replace("&", "and")}"),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -914,6 +997,192 @@ fun SettingsSheet(
                             )
                         }
                     }
+                }
+
+                if (selectedModelPersona.equals("Custom Persona", ignoreCase = true)) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = customPersonaDraft,
+                        onValueChange = {
+                            customPersonaDraft = it
+                            onCustomPersonaPromptChanged(it)
+                        },
+                        label = { Text("Custom System Persona Prompt", fontSize = 11.sp) },
+                        placeholder = { Text("e.g. Speak like a senior Kotlin architect with dry humor", fontSize = 11.sp) },
+                        singleLine = false,
+                        maxLines = 3,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = JarvisCyan,
+                            unfocusedBorderColor = JarvisCardBorder,
+                            focusedTextColor = JarvisTextPrimary,
+                            unfocusedTextColor = JarvisTextPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("custom_persona_prompt_input")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Sarcasm Dial (0% - 100%)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Sarcasm & Wit Dial",
+                        color = JarvisTextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "${currentSarcasm.toInt()}%",
+                        color = JarvisPurple,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                Slider(
+                    value = currentSarcasm,
+                    onValueChange = {
+                        currentSarcasm = it
+                        onSarcasmLevelChanged(it.toInt())
+                    },
+                    valueRange = 0f..100f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = JarvisPurple,
+                        activeTrackColor = JarvisPurple,
+                        inactiveTrackColor = JarvisCardBorder
+                    ),
+                    modifier = Modifier.testTag("sarcasm_dial_slider")
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Verbosity Selector
+                Text(
+                    text = "Response Verbosity",
+                    color = JarvisTextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("CONCISE", "BALANCED", "DETAILED").forEach { level ->
+                        val active = verbosityLevel.equals(level, ignoreCase = true)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (active) JarvisCyan.copy(alpha = 0.22f) else JarvisDarkNavy)
+                                .border(1.dp, if (active) JarvisCyan else JarvisCardBorder, RoundedCornerShape(8.dp))
+                                .clickable { onVerbosityLevelChanged(level) }
+                                .padding(vertical = 8.dp)
+                                .testTag("verbosity_${level.lowercase()}_btn"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = level,
+                                color = if (active) JarvisCyan else JarvisTextSecondary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Anti-Robotic Guardrails Toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Anti-Robotic Guardrails",
+                            color = JarvisTextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Blocks 'As an AI language model' canned disclaimers",
+                            color = JarvisTextDim,
+                            fontSize = 10.sp
+                        )
+                    }
+                    Switch(
+                        checked = antiRoboticGuardrails,
+                        onCheckedChange = onAntiRoboticGuardrailsToggled,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = JarvisObsidian,
+                            checkedTrackColor = JarvisCyan
+                        ),
+                        modifier = Modifier.testTag("anti_robotic_guardrails_switch")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Nocturnal Whisper Mode Toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Nocturnal Whisper Mode",
+                            color = JarvisTextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Soft low-volume speech & gentle cadence",
+                            color = JarvisTextDim,
+                            fontSize = 10.sp
+                        )
+                    }
+                    Switch(
+                        checked = isNocturnalWhisperEnabled,
+                        onCheckedChange = onNocturnalWhisperToggled,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = JarvisObsidian,
+                            checkedTrackColor = JarvisPurple
+                        ),
+                        modifier = Modifier.testTag("nocturnal_whisper_switch")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Auto Night Whisper (23:00–06:00)",
+                            color = JarvisTextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Switch(
+                        checked = isNocturnalWhisperAuto,
+                        onCheckedChange = onNocturnalWhisperAutoToggled,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = JarvisObsidian,
+                            checkedTrackColor = JarvisPurple
+                        ),
+                        modifier = Modifier.testTag("nocturnal_whisper_auto_switch")
+                    )
                 }
             }
 
@@ -1064,136 +1333,17 @@ fun SettingsSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Background Noise Suppression (شور اور نائز منسوخی)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(JarvisCardBg)
-                    .border(1.dp, JarvisCyan.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                    .padding(14.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Tune,
-                                contentDescription = null,
-                                tint = JarvisCyan,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "BACKGROUND NOISE SUPPRESSION",
-                                color = JarvisCyan,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = "بیک گراؤنڈ شور اور نائز فلٹر (Noise Cancellation)",
-                            color = JarvisTextPrimary,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 11.sp
-                        )
-                    }
-
-                    Switch(
-                        checked = isNoiseSuppressionEnabled,
-                        onCheckedChange = onNoiseSuppressionToggled,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = JarvisObsidian,
-                            checkedTrackColor = JarvisCyan
-                        ),
-                        modifier = Modifier.testTag("noise_suppression_switch")
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "When enabled, background fan noise, AC hum, room chatter, and static are actively eliminated so the mic only captures your speech.",
-                    color = JarvisTextSecondary,
-                    fontSize = 11.sp
-                )
-
-                if (isNoiseSuppressionEnabled) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Cancellation Strength (شدت / क्षमता):",
-                            color = JarvisTextPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp
-                        )
-                        Text(
-                            text = "${(currentNoiseLevel * 100).toInt()}%",
-                            color = JarvisCyan,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-                    Slider(
-                        value = currentNoiseLevel,
-                        onValueChange = {
-                            currentNoiseLevel = it
-                            onNoiseSuppressionLevelChanged(it)
-                        },
-                        valueRange = 0.20f..1.0f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = JarvisCyan,
-                            activeTrackColor = JarvisCyan,
-                            inactiveTrackColor = JarvisCardBorder
-                        ),
-                        modifier = Modifier.testTag("noise_suppression_slider")
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Mild (30%)", color = JarvisTextDim, fontSize = 10.sp)
-                        Text("Balanced (70%)", color = JarvisCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        Text("Maximum (100%)", color = JarvisTextDim, fontSize = 10.sp)
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(JarvisDarkNavy)
-                            .border(1.dp, JarvisCyan.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = JarvisStatusReady,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Hardware DSP & 80Hz High-Pass Noise Gate Active",
-                                color = JarvisStatusReady,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                }
-            }
+            // 6. Background Noise Suppression & Voice Isolation (شور اور نائز منسوخی)
+            NoiseSuppressionSection(
+                isNoiseSuppressionEnabled = isNoiseSuppressionEnabled,
+                noiseSuppressionLevel = noiseSuppressionLevel,
+                isVoiceIsolationEnabled = isVoiceIsolationEnabled,
+                voiceIsolationLevel = voiceIsolationLevel,
+                onNoiseSuppressionToggled = onNoiseSuppressionToggled,
+                onNoiseSuppressionLevelChanged = onNoiseSuppressionLevelChanged,
+                onToggleVoiceIsolation = onToggleVoiceIsolation,
+                onVoiceIsolationLevelChanged = onVoiceIsolationLevelChanged
+            )
 
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -1677,6 +1827,8 @@ fun SettingsSheet(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 val availableModels = listOf(
+                    "GPT-6.3 Astra" to "Astra Profile via Firebase AI • Long-Run, Dots & Intelligent UI",
+                    "GPT-Live-1.2" to "Live Voice + Lens Profile • Low-Latency Mobile Guidance",
                     "Gemini 3.8 Flash" to "Firebase AI Logic • Fast, Default & Multimodal",
                     "Gemini 3.5 Flash-Lite" to "Firebase AI Logic • Ultra-Fast Low Latency",
                     "Gemini 4 Argon" to "Firebase AI Logic • Advanced Reasoning & Code",
@@ -2073,7 +2225,7 @@ fun SettingsSheet(
         if (showVoiceGenderDialog) {
             AlertDialog(
                 onDismissRequest = { showVoiceGenderDialog = false },
-                containerColor = JarvisDarkNavy,
+                containerColor = cs.surface,
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -2192,7 +2344,7 @@ fun SettingsSheet(
         if (showLanguageDialog) {
             AlertDialog(
                 onDismissRequest = { showLanguageDialog = false },
-                containerColor = JarvisDarkNavy,
+                containerColor = cs.surface,
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -2287,7 +2439,7 @@ fun SettingsSheet(
         if (showClearHistoryDialog) {
             AlertDialog(
                 onDismissRequest = { showClearHistoryDialog = false },
-                containerColor = JarvisDarkNavy,
+                containerColor = cs.surface,
                 title = {
                     Text(
                         text = "Clear History? (ہسٹری صاف کریں؟)",
@@ -2322,3 +2474,386 @@ fun SettingsSheet(
         }
     }
 }
+
+@Composable
+private fun NoiseSuppressionSection(
+    isNoiseSuppressionEnabled: Boolean,
+    noiseSuppressionLevel: Float,
+    isVoiceIsolationEnabled: Boolean,
+    voiceIsolationLevel: Float,
+    onNoiseSuppressionToggled: (Boolean) -> Unit,
+    onNoiseSuppressionLevelChanged: (Float) -> Unit,
+    onToggleVoiceIsolation: (Boolean) -> Unit,
+    onVoiceIsolationLevelChanged: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var currentNoiseLevel by remember(noiseSuppressionLevel) { mutableFloatStateOf(noiseSuppressionLevel) }
+    var currentVoiceIsolationLevel by remember(voiceIsolationLevel) { mutableFloatStateOf(voiceIsolationLevel) }
+
+    val cs = MaterialTheme.colorScheme
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(cs.surfaceVariant.copy(alpha = 0.72f))
+            .border(1.dp, cs.outlineVariant, RoundedCornerShape(14.dp))
+            .padding(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Tune,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "NOISE SUPPRESSION",
+                        color = cs.primary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                }
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = "بیک گراؤنڈ شور اور نائز فلٹر (Noise Cancellation)",
+                    color = cs.onSurface,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 11.5.sp
+                )
+            }
+
+            Switch(
+                checked = isNoiseSuppressionEnabled,
+                onCheckedChange = onNoiseSuppressionToggled,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = cs.onPrimary,
+                    checkedTrackColor = cs.primary
+                ),
+                modifier = Modifier.testTag("noise_suppression_switch")
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "When enabled, background fan noise, AC hum, room chatter, and static are filtered out so your voice comes through clearly.",
+            color = cs.onSurfaceVariant,
+            fontSize = 11.5.sp
+        )
+
+        if (isNoiseSuppressionEnabled) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Cancellation Strength (شدت / क्षमता):",
+                    color = cs.onSurface,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 12.sp
+                )
+                Text(
+                    text = "${(currentNoiseLevel * 100).toInt()}%",
+                    color = cs.primary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Slider(
+                value = currentNoiseLevel,
+                onValueChange = {
+                    currentNoiseLevel = it
+                    onNoiseSuppressionLevelChanged(it)
+                },
+                valueRange = 0.20f..1.0f,
+                colors = SliderDefaults.colors(
+                    thumbColor = cs.primary,
+                    activeTrackColor = cs.primary,
+                    inactiveTrackColor = cs.outlineVariant
+                ),
+                modifier = Modifier.testTag("noise_suppression_slider")
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Mild (30%)", color = cs.onSurfaceVariant, fontSize = 10.sp)
+                Text("Balanced (70%)", color = cs.primary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                Text("Maximum (100%)", color = cs.onSurfaceVariant, fontSize = 10.sp)
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(cs.surface)
+                    .border(0.75.dp, cs.outlineVariant, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Hardware DSP & 80Hz High-Pass Noise Gate Active",
+                        color = cs.onSurfaceVariant,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            androidx.compose.material3.HorizontalDivider(
+                color = cs.outlineVariant.copy(alpha = 0.7f),
+                thickness = 0.75.dp
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Voice Isolation / Primary Speaker Focus
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.RecordVoiceOver,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Primary Speaker Focus",
+                            color = cs.onSurface,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "صرف میری آواز سنے (Voice Isolation • Ignore Background Voices)",
+                        color = cs.onSurfaceVariant,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 11.sp
+                    )
+                }
+
+                Switch(
+                    checked = isVoiceIsolationEnabled,
+                    onCheckedChange = onToggleVoiceIsolation,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = cs.onPrimary,
+                        checkedTrackColor = cs.primary
+                    ),
+                    modifier = Modifier.testTag("voice_isolation_switch")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "جاوِس صرف آپ کی قریب سے بولی گئی آواز سنے گا۔ پیچھے ٹی وی کی آواز، دور کے لوگوں کی گفتگو اور پنکھے کا شور فلٹر ہو جائے گا اور جاوِس فوراً جواب دے گا۔",
+                color = cs.onSurfaceVariant,
+                fontSize = 11.sp,
+                lineHeight = 16.sp
+            )
+
+            if (isVoiceIsolationEnabled) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Isolation Strictness (صارف پر فوکس کی شدت):",
+                        color = cs.onSurface,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp
+                    )
+                    Text(
+                        text = "${(currentVoiceIsolationLevel * 100).toInt()}%",
+                        color = cs.primary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Slider(
+                    value = currentVoiceIsolationLevel,
+                    onValueChange = {
+                        currentVoiceIsolationLevel = it
+                        onVoiceIsolationLevelChanged(it)
+                    },
+                    valueRange = 0.30f..1.0f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = cs.primary,
+                        activeTrackColor = cs.primary,
+                        inactiveTrackColor = cs.outlineVariant
+                    ),
+                    modifier = Modifier.testTag("voice_isolation_slider")
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Standard (50%)", color = cs.onSurfaceVariant, fontSize = 10.sp)
+                    Text("High Isolation (75%)", color = cs.primary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Ultra Focus (100%)", color = cs.onSurfaceVariant, fontSize = 10.sp)
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(cs.surface)
+                        .border(0.75.dp, cs.outlineVariant, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = cs.primary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Smart Auto-Endpointing Active • شور میں سنتا نہیں رہے گا، فوراً جواب دے گا",
+                                color = cs.onSurfaceVariant,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = cs.primary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Acoustic Energy & Background Voice Blocker Active • دور کی آوازیں نظر انداز",
+                                color = cs.onSurfaceVariant,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeModeSection(
+    themeMode: String,
+    onThemeModeSelected: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    val normalized = themeMode.uppercase()
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(cs.surfaceVariant.copy(alpha = 0.75f))
+            .border(0.75.dp, cs.outlineVariant, RoundedCornerShape(14.dp))
+            .padding(14.dp)
+            .testTag("theme_mode_section")
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Default.Palette,
+                contentDescription = null,
+                tint = cs.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Column {
+                Text(
+                    text = "Appearance Theme",
+                    color = cs.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp
+                )
+                Text(
+                    text = "تھیم منتخب کریں (ڈارک / لائٹ / سسٹم)",
+                    color = cs.onSurfaceVariant,
+                    fontSize = 11.sp
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val options = listOf(
+                Triple("DARK", "Dark", Icons.Default.DarkMode),
+                Triple("LIGHT", "Light", Icons.Default.LightMode),
+                Triple("SYSTEM", "System", Icons.Default.Palette)
+            )
+            options.forEach { (mode, label, icon) ->
+                val selected = normalized == mode
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (selected) cs.primaryContainer else cs.surface)
+                        .border(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = if (selected) cs.primary else cs.outlineVariant,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        .clickable { onThemeModeSelected(mode) }
+                        .padding(vertical = 12.dp, horizontal = 8.dp)
+                        .testTag("theme_mode_${mode.lowercase()}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = label,
+                            color = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

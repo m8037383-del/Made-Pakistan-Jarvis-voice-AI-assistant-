@@ -57,6 +57,10 @@ class AudioPlayer(
     private var speechRate: Float = 1.2f
     private var speechPitch: Float = 1.05f
     private var speechVolume: Float = 1.0f
+    private var nocturnalWhisperForced: Boolean = false
+    private var nocturnalWhisperAuto: Boolean = false
+    private var pendingSpeakText: String? = null
+    private var pendingSpeakScope: CoroutineScope? = null
 
     init {
         initTts()
@@ -70,6 +74,13 @@ class AudioPlayer(
                 tts?.setPitch(speechPitch)
                 applyTtsLanguage(currentLanguageCode)
                 setupTtsListener()
+                val queued = pendingSpeakText
+                val queuedScope = pendingSpeakScope
+                if (!queued.isNullOrBlank()) {
+                    pendingSpeakText = null
+                    pendingSpeakScope = null
+                    speakResponse(queued, queuedScope)
+                }
             } else {
                 Log.e(tag, "TTS initialization failed: $status")
             }
@@ -117,14 +128,45 @@ class AudioPlayer(
         tts?.setPitch(speechPitch)
     }
 
+    fun setNocturnalWhisper(forced: Boolean, autoNightSchedule: Boolean) {
+        nocturnalWhisperForced = forced
+        nocturnalWhisperAuto = autoNightSchedule
+        applyWhisperAcoustics()
+    }
+
+    fun isNocturnalWhisperActive(hourOfDay: Int = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)): Boolean {
+        if (nocturnalWhisperForced) return true
+        return nocturnalWhisperAuto && (hourOfDay >= 23 || hourOfDay < 6)
+    }
+
+    fun effectiveSpeechVolume(): Float =
+        if (isNocturnalWhisperActive()) (speechVolume * 0.35f).coerceIn(0.05f, 0.38f) else speechVolume
+
+    fun effectiveSpeechRate(): Float =
+        if (isNocturnalWhisperActive()) (speechRate * 0.90f).coerceIn(0.6f, 1.15f) else speechRate
+
+    fun effectiveSpeechPitch(): Float =
+        if (isNocturnalWhisperActive()) (speechPitch * 0.94f).coerceIn(0.65f, 1.2f) else speechPitch
+
+    private fun applyWhisperAcoustics() {
+        try {
+            audioTrack?.setVolume(effectiveSpeechVolume())
+            tts?.setSpeechRate(effectiveSpeechRate())
+            tts?.setPitch(effectiveSpeechPitch())
+        } catch (e: Exception) {
+            Log.w(tag, "AudioPlayer applyWhisperAcoustics error: ${e.message}")
+        }
+    }
+
     fun setSpeechVolume(volume: Float) {
         speechVolume = volume.coerceIn(0.05f, 1.0f)
+        val effVol = effectiveSpeechVolume()
         try {
-            audioTrack?.setVolume(speechVolume)
+            audioTrack?.setVolume(effVol)
             val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             audioManager?.let { am ->
                 val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                val targetVol = (maxVol * speechVolume).toInt().coerceIn(1, maxVol)
+                val targetVol = (maxVol * effVol).toInt().coerceIn(1, maxVol)
                 am.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
             }
         } catch (e: Exception) {
@@ -210,8 +252,8 @@ class AudioPlayer(
         } catch (e: Throwable) {
             Log.w(tag, "Could not set custom TTS voice: ${e.message}")
         }
-        tts?.setPitch(speechPitch)
-        tts?.setSpeechRate(speechRate)
+        tts?.setPitch(effectiveSpeechPitch())
+        tts?.setSpeechRate(effectiveSpeechRate())
     }
 
     fun detectLanguage(text: String): String {
@@ -331,7 +373,7 @@ class AudioPlayer(
 
         track.play()
         try {
-            track.setVolume(speechVolume)
+            track.setVolume(effectiveSpeechVolume())
         } catch (e: Exception) {
             Log.w(tag, "AudioTrack initial setVolume error: ${e.message}")
         }
@@ -410,8 +452,10 @@ class AudioPlayer(
         applyTtsLanguage(targetLang)
 
         if (isTtsInitialized && tts != null) {
+            tts?.setSpeechRate(effectiveSpeechRate())
+            tts?.setPitch(effectiveSpeechPitch())
             val params = android.os.Bundle()
-            params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, speechVolume)
+            params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, effectiveSpeechVolume())
             val utteranceId = "JARVIS_${System.currentTimeMillis()}"
 
             isPlaying = true
@@ -444,9 +488,9 @@ class AudioPlayer(
                 onAmplitude(0f)
             }
         } else {
-            Log.w(tag, "TTS not ready yet")
-            onPlaybackFinished()
-            onAmplitude(0f)
+            Log.i(tag, "TTS initializing — queuing reply to speak once ready")
+            pendingSpeakText = text
+            pendingSpeakScope = coroutineScope
         }
     }
 

@@ -64,6 +64,9 @@ import com.example.ui.components.AmoledMapSheet
 import com.example.ui.components.MasterPromptDefenseSheet
 import com.example.ui.components.PersonalMemorySheet
 import com.example.ui.components.QuickDirectivesGrid
+import com.example.ui.components.suite.CommandSuite2Sheet
+import com.example.ui.components.astra.AstraHubSheet
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -110,6 +113,32 @@ import com.example.ui.components.SettingsSheet
 import com.example.ui.components.TermuxSheet
 import com.example.ui.components.TranscriptsView
 import com.example.ui.components.VideoScrollSheet
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import com.example.ui.components.ToolsDrawerSheet
+import com.example.ui.components.VoiceFocusOverlay
+import com.example.ui.theme.JarvisEmerald
+import com.example.ui.theme.LocalJarvisDarkTheme
 import com.example.ui.theme.JarvisCardBg
 import com.example.ui.theme.JarvisCardBorder
 import com.example.ui.theme.JarvisCrimson
@@ -147,6 +176,14 @@ fun JarvisScreen(
     }
 
     var showPermissionRationale by remember { mutableStateOf(false) }
+    var isToolsDrawerOpen by remember { mutableStateOf(false) }
+    var isVoiceOverlayMinimized by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.isConversationActive) {
+        if (uiState.isConversationActive) {
+            isVoiceOverlayMinimized = false
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -179,10 +216,20 @@ fun JarvisScreen(
         }
     }
 
+    LaunchedEffect(uiState.noiseFilteredToast) {
+        uiState.noiseFilteredToast?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearNoiseFilteredToast()
+        }
+    }
+
     val activity = context as? Activity
-    val anySheetOpen = uiState.isSettingsOpen || uiState.isCommandsOpen || uiState.isNotesOpen || uiState.isTermuxSheetOpen || uiState.isFeedbackOpen || uiState.isVideoHubOpen || uiState.isAiCamOpen || uiState.isNetflixHubOpen || uiState.isProductHunterOpen || uiState.isDefaultAssistantSheetOpen || uiState.isFeaturesHubOpen || uiState.isAuraControlOpen || uiState.isDeepResearchOpen || uiState.isAmoledMapOpen || uiState.isChatHistoryOpen || uiState.isPersonalMemoryOpen || uiState.isMasterDefenseOpen || uiState.isCapCutStudioOpen || uiState.isAccountLoginOpen
+    val anySheetOpen = isToolsDrawerOpen || uiState.isSettingsOpen || uiState.isCommandsOpen || uiState.isNotesOpen || uiState.isTermuxSheetOpen || uiState.isFeedbackOpen || uiState.isVideoHubOpen || uiState.isAiCamOpen || uiState.isNetflixHubOpen || uiState.isProductHunterOpen || uiState.isDefaultAssistantSheetOpen || uiState.isFeaturesHubOpen || uiState.isAuraControlOpen || uiState.isDeepResearchOpen || uiState.isAmoledMapOpen || uiState.isChatHistoryOpen || uiState.isPersonalMemoryOpen || uiState.isMasterDefenseOpen || uiState.isCapCutStudioOpen || uiState.isAccountLoginOpen || uiState.isCommandSuite2Open || uiState.isAstraHubOpen
 
     BackHandler(enabled = anySheetOpen) {
+        if (isToolsDrawerOpen) isToolsDrawerOpen = false
+        if (uiState.isAstraHubOpen) viewModel.openAstraHub(false)
+        if (uiState.isCommandSuite2Open) viewModel.openCommandSuite2(false)
         if (uiState.isCapCutStudioOpen) viewModel.openCapCutStudio(false)
         if (uiState.isAccountLoginOpen) viewModel.openAccountLogin(false)
         if (uiState.isMasterDefenseOpen) viewModel.openMasterDefenseHub(false)
@@ -206,6 +253,9 @@ fun JarvisScreen(
 
     val handleBackNavigation: () -> Unit = {
         if (anySheetOpen) {
+            isToolsDrawerOpen = false
+            viewModel.openAstraHub(false)
+            viewModel.openCommandSuite2(false)
             viewModel.openCapCutStudio(false)
             viewModel.openAccountLogin(false)
             viewModel.openMasterDefenseHub(false)
@@ -242,217 +292,150 @@ fun JarvisScreen(
     )
     val auraAccentColor = Color.hsv(uiState.orbColorHue.coerceIn(0f, 360f), 0.9f, 1f)
 
+    val cs = MaterialTheme.colorScheme
+    val isDark = LocalJarvisDarkTheme.current
+    val orbGlowColor = when (uiState.status) {
+        AssistantStatus.LISTENING -> if (isDark) Color(0xFF00E676) else Color(0xFF059669)
+        AssistantStatus.SPEAKING -> cs.tertiary
+        AssistantStatus.THINKING -> if (isDark) JarvisGold else Color(0xFFD97706)
+        AssistantStatus.ERROR -> cs.error
+        else -> cs.primary
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = JarvisObsidian,
+        containerColor = cs.background,
+        contentWindowInsets = WindowInsets.statusBars,
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .background(JarvisObsidian)
-                .then(
-                    if (uiState.isAuraBorderMode) {
-                        Modifier.border(
-                            width = 2.dp,
-                            color = auraAccentColor.copy(alpha = auraBorderAlpha),
-                            shape = RoundedCornerShape(16.dp)
-                        )
-                    } else {
-                        Modifier
-                    }
-                ),
+                .background(
+                    Brush.linearGradient(
+                        colors = if (isDark) {
+                            listOf(Color(0xFF05080C), Color(0xFF0A1118), Color(0xFF060A0E))
+                        } else {
+                            listOf(cs.background, cs.surface, cs.background)
+                        }
+                    )
+                )
+                .drawBehind {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                (if (isDark) JarvisCyan else cs.primary).copy(alpha = if (isDark) 0.08f else 0.04f),
+                                Color.Transparent
+                            ),
+                            center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height * 0.34f),
+                            radius = size.minDimension * 0.85f
+                        ),
+                        radius = size.minDimension * 0.85f,
+                        center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height * 0.34f)
+                    )
+                },
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top HUD Bar with Back Button on Left and AI Cam + Settings on Right
+            // Minimalist Top Bar: [Menu]  JARVIS •   [Theme] [Settings]
             TopHudBar(
                 status = uiState.status,
                 voiceName = uiState.selectedVoice,
                 modelPersona = uiState.selectedModelPersona,
                 launcherIdentity = uiState.launcherIdentity,
+                themeMode = uiState.themeMode,
+                isDarkTheme = isDark,
+                onCycleTheme = { viewModel.cycleThemeMode() },
                 onBack = handleBackNavigation,
+                onOpenToolsMenu = { isToolsDrawerOpen = true },
                 onOpenAiCam = { viewModel.openAiCam(true) },
                 onOpenSettings = { viewModel.openSettings(true) }
             )
 
-            // Quick Action Strip (Login / Account, CapCut AI, 95 AI Features, Chat History, ...)
-            QuickHudStrip(
-                isTermuxRunning = uiState.termuxState.isRunning,
-                isTorchOn = uiState.isTorchOn,
-                messageCount = uiState.messages.size,
-                userDisplayName = uiState.userDisplayName,
-                onOpenAccountLogin = { viewModel.openAccountLogin(true) },
-                onOpenCapCutEditing = { viewModel.openCapCutStudio(true) },
-                onOpenFeaturesHub = { viewModel.openFeaturesHub(true) },
-                onOpenChatHistory = { viewModel.openChatHistory(true) },
-                onOpenPersonalMemory = { viewModel.openPersonalMemory(true) },
-                onOpenDefaultAssistant = { viewModel.openDefaultAssistantSheet(true) },
-                onOpenProductHunter = { viewModel.openProductHunter(true) },
-                onOpenAiCam = { viewModel.openAiCam(true) },
-                onToggleTorch = { viewModel.toggleTorch() },
-                onOpenNetflixHub = { viewModel.openNetflixHub(true) },
-                onOpenTermux = { viewModel.openTermuxSheet(true) },
-                onOpenVideoHub = { viewModel.openVideoHub(true) },
-                onOpenNotes = { viewModel.openNotes(true) },
-                onOpenCommands = { viewModel.openCommands(true) },
-                onOpenFeedback = { viewModel.openFeedback(true) }
-            )
-
-            Spacer(modifier = Modifier.height(2.dp))
-
-            // Scrollable Main Body (Prevents vertical clipping and allows smooth browsing)
-            Column(
+            // Main Stage: Refined Circular Breathing Orb + Greeting OR Full-Height Open Chat
+            val hasChat = uiState.messages.isNotEmpty() || uiState.liveUserSpeech.isNotBlank()
+            AnimatedContent(
+                targetState = hasChat,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Spacer(modifier = Modifier.height(4.dp))
-
-                // Assistant Greeting Header
-                Text(
-                    text = when (uiState.selectedLanguage) {
-                        "hi" -> "नमस्ते, बॉस!"
-                        "ur" -> "السلام علیکم، باس!"
-                        else -> "Hello, Boss"
-                    },
-                    color = JarvisTextPrimary,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 0.5.sp
-                )
-                Text(
-                    text = when (uiState.selectedLanguage) {
-                        "hi" -> "मैं आपकी क्या मदद कर सकता हूँ?"
-                        "ur" -> "آج میں آپ کی کیا مدد کر سکتا ہوں؟"
-                        else -> "How can I assist you today?"
-                    },
-                    color = JarvisTextSecondary,
-                    fontSize = 11.5.sp
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // Arc Reactor Interactive Orb
-                ArcReactorOrb(
-                    status = uiState.status,
-                    amplitude = uiState.amplitude,
-                    isSpeaking = uiState.isSpeaking,
-                    orbType = uiState.orbType,
-                    colorHue = uiState.orbColorHue,
-                    size = uiState.orbSize.coerceIn(120f, 250f).dp,
-                    onClick = {
-                        if (!hasMicPermission) {
-                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        } else {
-                            viewModel.toggleConversationSession()
-                        }
-                    }
-                )
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                // Status Label
-                StatusDisplayLabel(
-                    status = uiState.status,
-                    isHindi = uiState.selectedLanguage == "hi",
-                    isConversationActive = uiState.isConversationActive,
-                    language = uiState.selectedLanguage
-                )
-
-                if (uiState.isWakeWordEnabled && uiState.status == AssistantStatus.READY) {
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(JarvisPurple.copy(alpha = 0.15f))
-                            .border(1.dp, JarvisPurple.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                            .testTag("wake_word_active_badge")
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(JarvisStatusReady)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = when (uiState.selectedLanguage) {
-                                "ur" -> "ہینڈز فری: 'جاروس' فعال ہے"
-                                "hi" -> "हैंड्स-फ्री: 'जार्विस' सक्रिय"
-                                else -> "WAKE WORD: 'HEY JARVIS' ACTIVE"
-                            },
-                            color = JarvisPurple,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-                }
-
-                if (uiState.showVoiceSpectrum) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    AudioWaveformVisualizer(
+                    .weight(1f),
+                label = "main_stage_transition"
+            ) { showingChat ->
+                if (!showingChat) {
+                    EmptyChatGreeting(
+                        status = uiState.status,
                         amplitude = uiState.amplitude,
-                        isActive = uiState.status == AssistantStatus.LISTENING || uiState.status == AssistantStatus.SPEAKING,
                         isSpeaking = uiState.isSpeaking,
-                        height = 28.dp
+                        orbType = uiState.orbType,
+                        colorHue = uiState.orbColorHue,
+                        selectedLanguage = uiState.selectedLanguage,
+                        isVoiceActive = uiState.isConversationActive || uiState.status == AssistantStatus.LISTENING,
+                        onOpenResearch = { viewModel.openDeepResearch(true) },
+                        onOpenCamera = { viewModel.openAiCam(true) },
+                        onToggleVoice = {
+                            if (!hasMicPermission) {
+                                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            } else {
+                                isVoiceOverlayMinimized = false
+                                viewModel.toggleConversationSession()
+                            }
+                        },
+                        onOpenAstra = { viewModel.openAstraHub(true) }
+                    )
+                } else {
+                    TranscriptsView(
+                        messages = uiState.messages,
+                        liveUserSpeech = uiState.liveUserSpeech,
+                        onReplaySpeech = { text -> viewModel.replayMessageSpeech(text) },
+                        onSendNow = { viewModel.commitCurrentSpeech() },
+                        onOpenFullHistory = { viewModel.openChatHistory(true) },
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
+            }
 
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // 4-Card Quick Directives Grid + Ethical Security Card
-                QuickDirectivesGrid(
-                    isVoiceActive = uiState.status == AssistantStatus.LISTENING || uiState.isConversationActive,
-                    isEthicalSecurityOn = uiState.isWebsiteDefenseEnabled,
-                    isDefenseLockedByMisuse = uiState.isDefenseLockedByMisuse,
-                    selectedLanguage = uiState.selectedLanguage,
-                    onToggleVoiceMode = {
-                        if (!hasMicPermission) {
-                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        } else {
-                            viewModel.toggleConversationSession()
-                        }
-                    },
-                    onOpenNeuralLens = { viewModel.openAiCam(true) },
-                    onOpenAmoledMap = { viewModel.openAmoledMap(true) },
-                    onOpenAuraControl = { viewModel.openAuraControl(true) },
-                    onActivateEthicalSecurity = { viewModel.activateEthicalSecurityMode(openHub = true) },
-                    onOpenCapCutEditing = { viewModel.openCapCutStudio(true) },
-                    onOpenDeepResearch = { viewModel.openDeepResearch(true) },
-                    onOpenProductHunter = { viewModel.openProductHunter(true) },
-                    onOpenSuperpowers = { viewModel.openFeaturesHub(true) }
-                )
-
-                // Transcripts conversation feed
-                if (uiState.messages.isNotEmpty() || uiState.liveUserSpeech.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 140.dp, max = 320.dp)
-                            .padding(horizontal = 12.dp)
+            // Minimal inline bar when voice session is active but overlay is minimized
+            AnimatedVisibility(visible = uiState.isConversationActive && isVoiceOverlayMinimized) {
+                Surface(
+                    onClick = { isVoiceOverlayMinimized = false },
+                    shape = RoundedCornerShape(20.dp),
+                    color = cs.primaryContainer.copy(alpha = 0.7f),
+                    border = BorderStroke(0.75.dp, cs.primary.copy(alpha = 0.28f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        TranscriptsView(
-                            messages = uiState.messages,
-                            liveUserSpeech = uiState.liveUserSpeech,
-                            onReplaySpeech = { text -> viewModel.replayMessageSpeech(text) },
-                            onSendNow = { viewModel.commitCurrentSpeech() },
-                            onOpenFullHistory = { viewModel.openChatHistory(true) },
-                            modifier = Modifier.fillMaxSize()
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isDark) JarvisEmerald else Color(0xFF008F6B))
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Voice session active — tap to expand",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = cs.onPrimaryContainer
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Default.GraphicEq,
+                            contentDescription = "Expand voice view",
+                            tint = cs.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
-
-                Spacer(modifier = Modifier.height(8.dp))
             }
 
-            // Bottom Controls Deck: Language Selector & "Ask JARVIS anything…" text input bar
+            // Bottom Controls Deck
             ControlsDeck(
                 status = uiState.status,
                 isSpeaking = uiState.isSpeaking,
@@ -468,6 +451,7 @@ fun JarvisScreen(
                     if (!hasMicPermission) {
                         permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     } else {
+                        isVoiceOverlayMinimized = false
                         viewModel.toggleConversationSession()
                     }
                 },
@@ -479,7 +463,7 @@ fun JarvisScreen(
                 onModelPersonaChanged = { persona -> viewModel.setModelPersona(persona) },
                 onQuickCommand = { cmd -> viewModel.processUserPrompt(cmd) },
                 onOpenFeedback = { viewModel.openFeedback(true) },
-                modifier = Modifier.padding(bottom = 6.dp)
+                onOpenTools = { isToolsDrawerOpen = true }
             )
         }
 
@@ -497,6 +481,10 @@ fun JarvisScreen(
                 speechPitch = uiState.speechPitch,
                 isNoiseSuppressionEnabled = uiState.isNoiseSuppressionEnabled,
                 noiseSuppressionLevel = uiState.noiseSuppressionLevel,
+                isVoiceIsolationEnabled = uiState.isVoiceIsolationEnabled,
+                voiceIsolationLevel = uiState.voiceIsolationLevel,
+                themeMode = uiState.themeMode,
+                onThemeModeSelected = { mode -> viewModel.setThemeMode(mode) },
                 selectedAiModel = uiState.selectedAiModel,
                 isRunInBackgroundEnabled = uiState.isRunInBackgroundEnabled,
                 isMissedCallAlertEnabled = uiState.isMissedCallAlertEnabled,
@@ -537,6 +525,8 @@ fun JarvisScreen(
                 onSpeechPitchChanged = { p -> viewModel.setSpeechPitch(p) },
                 onNoiseSuppressionToggled = { enabled -> viewModel.toggleNoiseSuppression(enabled) },
                 onNoiseSuppressionLevelChanged = { lvl -> viewModel.setNoiseSuppressionLevel(lvl) },
+                onToggleVoiceIsolation = { enabled -> viewModel.toggleVoiceIsolation(enabled) },
+                onVoiceIsolationLevelChanged = { lvl -> viewModel.setVoiceIsolationLevel(lvl) },
                 onContinuousListeningToggled = { c -> viewModel.setContinuousListening(c) },
                 onBargeInSensitivityChanged = { s -> viewModel.setBargeInSensitivity(s) },
                 onWakeWordToggled = { enabled -> viewModel.toggleWakeWord(enabled) },
@@ -565,6 +555,8 @@ fun JarvisScreen(
                 userDisplayName = uiState.userDisplayName,
                 userEmail = uiState.userEmail,
                 isCloudSyncActive = uiState.isCloudSyncActive,
+                localStorageLabel = uiState.localStorageLabel,
+                onClearLocalCache = { viewModel.clearLocalCacheNow() },
                 onSignOut = {
                     viewModel.openSettings(false)
                     onSignOut()
@@ -586,6 +578,18 @@ fun JarvisScreen(
                 onAddMasterRule = { rule -> viewModel.addMasterPromptRule(rule) },
                 onDeleteMasterRule = { id -> viewModel.deletePersonalMemory(id) },
                 onEmergencyStop = { viewModel.triggerEmergencyStopAll() },
+                sarcasmLevel = uiState.sarcasmLevel,
+                verbosityLevel = uiState.verbosityLevel,
+                customPersonaPrompt = uiState.customPersonaPrompt,
+                antiRoboticGuardrails = uiState.antiRoboticGuardrails,
+                isNocturnalWhisperEnabled = uiState.isNocturnalWhisperEnabled,
+                isNocturnalWhisperAuto = uiState.isNocturnalWhisperAuto,
+                onSarcasmLevelChanged = { viewModel.setSarcasmLevel(it) },
+                onVerbosityLevelChanged = { viewModel.setVerbosityLevel(it) },
+                onCustomPersonaPromptChanged = { viewModel.setCustomPersonaPrompt(it) },
+                onAntiRoboticGuardrailsToggled = { viewModel.setAntiRoboticGuardrails(it) },
+                onNocturnalWhisperToggled = { viewModel.setNocturnalWhisperEnabled(it) },
+                onNocturnalWhisperAutoToggled = { viewModel.setNocturnalWhisperAuto(it) },
                 onDismiss = { viewModel.openSettings(false) }
             )
         }
@@ -838,6 +842,159 @@ fun JarvisScreen(
             )
         }
 
+        if (uiState.isCommandSuite2Open) {
+            CommandSuite2Sheet(
+                initialTab = uiState.activeSuite2Tab,
+                multiAgentState = uiState.multiAgentState,
+                mcpPingResult = uiState.mcpPingResult,
+                mcpDryRunPreview = uiState.mcpDryRunPreview,
+                mcpAuditLogs = uiState.mcpAuditLogs,
+                webhookWorkflows = uiState.webhookWorkflows,
+                webhookExecutions = uiState.webhookExecutions,
+                crmClients = uiState.crmClients,
+                crmDraftOutput = uiState.crmDraftOutput,
+                priceWatchOrders = uiState.priceWatchOrders,
+                studioDocuments = uiState.studioDocuments,
+                isGeneratingDoc = uiState.isGeneratingDoc,
+                docStatusMessage = uiState.docStatusMessage,
+                activeMeetingAnalysis = uiState.activeMeetingAnalysis,
+                meetingSessions = uiState.meetingSessions,
+                videoSummaries = uiState.videoSummaries,
+                isSummarizingMedia = uiState.isSummarizingMedia,
+                onRunMultiAgent = { obj, includeCoder -> viewModel.runMultiAgentObjective(obj, includeCoder) },
+                onCancelMultiAgent = { viewModel.cancelMultiAgentRun() },
+                onPingMcp = { spec -> viewModel.pingMcpConnector(spec) },
+                onBuildMcpDryRun = { spec, argsJson -> viewModel.buildMcpDryRun(spec, argsJson) },
+                onConfirmMcpExecute = { spec, preview -> viewModel.confirmMcpExecution(spec, preview) },
+                onSaveWebhook = { name, provider, url, secret, payload -> viewModel.saveWebhookWorkflow(name, provider, url, secret, payload) },
+                onTriggerWebhook = { wf -> viewModel.triggerWebhookWorkflow(wf) },
+                onDeleteWebhook = { wf -> viewModel.deleteWebhookWorkflow(wf) },
+                onAddCrmClient = { name, proj, amt, status, notes, days -> viewModel.addCrmClient(name, proj, amt, status, notes, days) },
+                onMarkCrmPaid = { client -> viewModel.markCrmClientPaid(client) },
+                onDraftCrmDoc = { client, draftType -> viewModel.draftCrmClientDocument(client, draftType) },
+                onDeleteCrmClient = { client -> viewModel.deleteCrmClient(client) },
+                onAddWatchOrder = { name, store, price, target, tracking, days -> viewModel.addPriceWatchOrder(name, store, price, target, tracking, days) },
+                onDeleteWatchOrder = { item -> viewModel.deletePriceWatchOrder(item) },
+                onGenerateDocPdf = { title, docType, brief, watermark -> viewModel.generateStudioPdfDocument(title, docType, brief, watermark) },
+                onShareDocPdf = { doc -> viewModel.shareStudioDocumentPdf(context, doc) },
+                onDeleteDoc = { doc -> viewModel.deleteStudioDocument(doc) },
+                onAnalyzeMeeting = { title, transcript, save -> viewModel.analyzeMeetingTranscript(title, transcript, save) },
+                onOffTheRecordWipe = { viewModel.triggerOffTheRecordWipe() },
+                onSummarizeMedia = { url, notes, watchLater -> viewModel.summarizeMediaUrl(url, notes, watchLater) },
+                onSpeakText = { text -> viewModel.replayMessageSpeech(text) },
+                onDismiss = { viewModel.openCommandSuite2(false) }
+            )
+        }
+
+        if (uiState.isAstraHubOpen) {
+            AstraHubSheet(
+                initialTab = uiState.activeAstraTab,
+                selectedAiModel = uiState.selectedAiModel,
+                dots = uiState.astraDots,
+                dotActivities = uiState.astraDotActivities,
+                projects = uiState.astraProjects,
+                longRuns = uiState.astraLongRuns,
+                activeWidget = uiState.astraWidget,
+                attachmentResult = uiState.astraAttachmentResult,
+                coderOutput = uiState.astraCoderOutput,
+                coderTarget = uiState.astraCoderTarget,
+                isBusy = uiState.isAstraBusy,
+                statusMessage = uiState.astraStatusMessage,
+                onSelectModel = { model -> viewModel.setSelectedAiModel(model) },
+                onCreateDotFromPreset = { preset -> viewModel.createDotFromPreset(preset) },
+                onCreateCustomDot = { name, role, goal, mode, tools -> viewModel.createCustomDot(name, role, goal, mode, tools) },
+                onToggleDotEnabled = { dot, enabled -> viewModel.toggleDotEnabled(dot, enabled) },
+                onRunDotCheckIn = { dot -> viewModel.runDotCheckIn(dot) },
+                onDeleteDot = { dot -> viewModel.deleteAstraDot(dot) },
+                onResolveDotActivity = { act, status -> viewModel.resolveDotActivity(act, status) },
+                onVoiceCallDot = { dot -> viewModel.voiceCallDot(dot) },
+                onGenerateWidget = { prompt -> viewModel.generateAstraWidget(prompt) },
+                onAnalyzeAttachment = { uri, mime, q -> viewModel.analyzeAstraAttachment(uri, mime, q) },
+                onOpenLiveLens = {
+                    viewModel.openAstraHub(false)
+                    viewModel.openAiCam(true)
+                },
+                onStartLongRun = { goal -> viewModel.startAstraLongRun(goal) },
+                onPauseLongRun = { run -> viewModel.pauseAstraLongRun(run) },
+                onResumeLongRun = { run -> viewModel.resumeAstraLongRun(run) },
+                onDeleteLongRun = { run -> viewModel.deleteAstraLongRun(run) },
+                onGenerateCode = { prompt, target -> viewModel.generateAstraCode(prompt, target) },
+                onCreateProjectFromPreset = { preset -> viewModel.createProjectFromPreset(preset) },
+                onCreateCustomProject = { t, d, i, n -> viewModel.createCustomProject(t, d, i, n) },
+                onActivateProject = { proj -> viewModel.activateAstraProject(proj) },
+                onClearActiveProject = { viewModel.clearActiveAstraProject() },
+                onTogglePinProject = { proj -> viewModel.togglePinAstraProject(proj) },
+                onDeleteProject = { proj -> viewModel.deleteAstraProject(proj) },
+                onSendPromptToChat = { prompt ->
+                    viewModel.openAstraHub(false)
+                    viewModel.processUserPrompt(prompt)
+                },
+                onSpeakText = { text -> viewModel.replayMessageSpeech(text) },
+                onDismiss = { viewModel.openAstraHub(false) }
+            )
+        }
+
+        if (isToolsDrawerOpen) {
+            ToolsDrawerSheet(
+                userDisplayName = uiState.userDisplayName,
+                messageCount = uiState.messages.size,
+                isTorchOn = uiState.isTorchOn,
+                isTermuxRunning = uiState.termuxState.isRunning,
+                isEthicalSecurityOn = uiState.isWebsiteDefenseEnabled,
+                isDefenseLockedByMisuse = uiState.isDefenseLockedByMisuse,
+                selectedLanguage = uiState.selectedLanguage,
+                onDismiss = { isToolsDrawerOpen = false },
+                onOpenAstra = { viewModel.openAstraHub(true) },
+                onOpenDeepResearch = { viewModel.openDeepResearch(true) },
+                onOpenSuperpowers = { viewModel.openFeaturesHub(true) },
+                onOpenSuite2 = { viewModel.openCommandSuite2(true) },
+                onOpenProductHunter = { viewModel.openProductHunter(true) },
+                onOpenAiCam = { viewModel.openAiCam(true) },
+                onOpenCapCutEditing = { viewModel.openCapCutStudio(true) },
+                onOpenVideoHub = { viewModel.openVideoHub(true) },
+                onOpenNetflixHub = { viewModel.openNetflixHub(true) },
+                onOpenAmoledMap = { viewModel.openAmoledMap(true) },
+                onOpenAuraControl = { viewModel.openAuraControl(true) },
+                onActivateEthicalSecurity = { viewModel.activateEthicalSecurityMode(openHub = true) },
+                onOpenTermux = { viewModel.openTermuxSheet(true) },
+                onToggleTorch = { viewModel.toggleTorch() },
+                onOpenNotes = { viewModel.openNotes(true) },
+                onOpenCommands = { viewModel.openCommands(true) },
+                onOpenDefaultAssistant = { viewModel.openDefaultAssistantSheet(true) },
+                onOpenChatHistory = { viewModel.openChatHistory(true) },
+                onOpenPersonalMemory = { viewModel.openPersonalMemory(true) },
+                onOpenAccountLogin = { viewModel.openAccountLogin(true) },
+                onOpenFeedback = { viewModel.openFeedback(true) },
+                onOpenSettings = { viewModel.openSettings(true) }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = uiState.isConversationActive && !isVoiceOverlayMinimized,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            VoiceFocusOverlay(
+                status = uiState.status,
+                amplitude = uiState.amplitude,
+                isSpeaking = uiState.isSpeaking,
+                isMuted = uiState.isMuted,
+                liveUserSpeech = uiState.liveUserSpeech,
+                lastAssistantReply = uiState.messages.lastOrNull { it.role != "user" }?.text,
+                selectedLanguage = uiState.selectedLanguage,
+                orbType = uiState.orbType,
+                colorHue = uiState.orbColorHue,
+                onToggleMute = { viewModel.toggleMute() },
+                onSendNow = { viewModel.commitCurrentSpeech() },
+                onStopSpeaking = { viewModel.stopSpeaking() },
+                onMinimize = { isVoiceOverlayMinimized = true },
+                onEndSession = {
+                    isVoiceOverlayMinimized = false
+                    viewModel.toggleConversationSession()
+                }
+            )
+        }
+
         if (uiState.isAppPinLocked && uiState.isPinLockEnabled && uiState.hasConfiguredPin) {
             PinLockGateOverlay(
                 userDisplayName = uiState.userDisplayName,
@@ -851,15 +1008,15 @@ fun JarvisScreen(
         if (showPermissionRationale) {
             AlertDialog(
                 onDismissRequest = { showPermissionRationale = false },
-                containerColor = JarvisCardBg,
+                containerColor = cs.surface,
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Warning, contentDescription = null, tint = JarvisGold)
+                        Icon(Icons.Default.Warning, contentDescription = null, tint = cs.primary)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             if (uiState.selectedLanguage == "hi") "माइक्रोफ़ोन एक्सेस की अनुमति चाहिए" else "Microphone Access Required",
-                            color = JarvisTextPrimary,
-                            fontWeight = FontWeight.Bold
+                            color = cs.onSurface,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 },
@@ -869,7 +1026,7 @@ fun JarvisScreen(
                             "जार्विस (JARVIS) को आपकी आवाज़ सुनने और लाइव वॉयस कमांड निष्पादित करने के लिए माइक्रोफ़ोन अनुमति आवश्यक है।"
                         else
                             "JARVIS requires microphone permission to listen to your voice and execute spoken commands.",
-                        color = JarvisTextSecondary
+                        color = cs.onSurfaceVariant
                     )
                 },
                 confirmButton = {
@@ -878,15 +1035,15 @@ fun JarvisScreen(
                             showPermissionRationale = false
                             permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = JarvisCyan, contentColor = JarvisObsidian)
+                        colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary)
                     ) {
-                        Text(if (uiState.selectedLanguage == "hi") "अनुमति दें" else "Grant Permission", fontWeight = FontWeight.Bold)
+                        Text(if (uiState.selectedLanguage == "hi") "अनुमति दें" else "Grant Permission", fontWeight = FontWeight.SemiBold)
                     }
                 },
                 dismissButton = {
                     Button(
                         onClick = { showPermissionRationale = false },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = JarvisTextDim)
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = cs.onSurfaceVariant)
                     ) {
                         Text(if (uiState.selectedLanguage == "hi") "रद्द करें" else "Cancel")
                     }
@@ -902,166 +1059,249 @@ fun TopHudBar(
     voiceName: String,
     modelPersona: String,
     launcherIdentity: String = "DEFAULT",
+    themeMode: String = "DARK",
+    isDarkTheme: Boolean = LocalJarvisDarkTheme.current,
+    onCycleTheme: () -> Unit = {},
     onBack: () -> Unit = {},
+    onOpenToolsMenu: () -> Unit = {},
     onOpenAiCam: () -> Unit = {},
     onOpenSettings: () -> Unit
 ) {
+    val cs = MaterialTheme.colorScheme
+    val statusDotColor = when (status) {
+        AssistantStatus.LISTENING -> if (isDarkTheme) JarvisEmerald else Color(0xFF008F6B)
+        AssistantStatus.THINKING -> cs.secondary
+        AssistantStatus.ERROR -> cs.error
+        else -> cs.primary
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // LEFT SIDE: Back Button + Jarvis Identity (App icon & title)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f, fill = false)
         ) {
             IconButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(JarvisCyan.copy(alpha = 0.15f))
-                    .border(1.dp, JarvisCyan.copy(alpha = 0.45f), CircleShape)
-                    .testTag("top_back_button")
+                onClick = onOpenToolsMenu,
+                modifier = Modifier.testTag("top_tools_menu_button")
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back / वापस",
-                    tint = JarvisCyan,
-                    modifier = Modifier.size(20.dp)
+                    imageVector = Icons.Default.Menu,
+                    contentDescription = "Open tools menu",
+                    tint = cs.secondary,
+                    modifier = Modifier.size(23.dp)
                 )
             }
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .border(
+                        width = 1.dp,
+                        color = if (isDarkTheme) JarvisGold.copy(alpha = 0.78f) else cs.secondary.copy(alpha = 0.6f),
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.jarvis_emblem_core),
+                    contentDescription = "JARVIS emblem",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            Spacer(modifier = Modifier.width(9.dp))
+
+            Text(
+                text = "JARVIS",
+                color = if (isDarkTheme) JarvisGold else cs.secondary,
+                style = MaterialTheme.typography.titleLarge,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.8.sp
+            )
 
             Spacer(modifier = Modifier.width(8.dp))
 
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(7.dp)
                     .clip(CircleShape)
-                    .border(1.5.dp, JarvisCyan.copy(alpha = 0.85f), CircleShape)
-                    .background(JarvisObsidian)
+                    .background(statusDotColor)
+            )
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = onCycleTheme,
+                modifier = Modifier.testTag("top_theme_toggle_button")
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_jarvis_logo),
-                    contentDescription = "JARVIS AI Logo",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
+                Icon(
+                    imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                    contentDescription = "Switch theme ($themeMode)",
+                    tint = cs.onSurfaceVariant,
+                    modifier = Modifier.size(21.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
-
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "JARVIS",
-                        color = JarvisCyan,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 1.6.sp
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(
-                                when (status) {
-                                    AssistantStatus.LISTENING -> Color(0xFF00E676)
-                                    AssistantStatus.SPEAKING -> JarvisPurple
-                                    AssistantStatus.THINKING -> JarvisGold
-                                    AssistantStatus.ERROR -> JarvisCrimson
-                                    else -> JarvisCyan
-                                }
-                            )
-                    )
-                }
-                val hudTag = when (launcherIdentity.uppercase()) {
-                    "ARC_REACTOR" -> "ARC REACTOR CORE • MARK VII"
-                    "MIDNIGHT" -> "MIDNIGHT STEALTH • MARK VII"
-                    "CYBER" -> "CYBER GRID • MARK VII"
-                    else -> "A.I. SYSTEM • MARK VII"
-                }
-                Text(
-                    text = hudTag,
-                    color = JarvisTextDim,
-                    fontSize = 8.5.sp,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 0.8.sp
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.testTag("top_settings_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = "Settings",
+                    tint = cs.onSurfaceVariant,
+                    modifier = Modifier.size(21.dp)
                 )
             }
         }
+    }
+}
 
-        // RIGHT SIDE: Two high-value feature buttons (AI CAM + SETTINGS)
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EmptyChatGreeting(
+    status: AssistantStatus,
+    amplitude: Float,
+    isSpeaking: Boolean,
+    orbType: String,
+    colorHue: Float,
+    selectedLanguage: String,
+    isVoiceActive: Boolean,
+    onOpenResearch: () -> Unit,
+    onOpenCamera: () -> Unit,
+    onToggleVoice: () -> Unit,
+    onOpenAstra: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val isUrdu = selectedLanguage == "ur" || selectedLanguage == "pa"
+    val isHindi = selectedLanguage == "hi"
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        ArcReactorOrb(
+            status = status,
+            amplitude = amplitude,
+            isSpeaking = isSpeaking,
+            orbType = orbType,
+            colorHue = colorHue,
+            size = 196.dp,
+            onClick = onToggleVoice
+        )
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        Text(
+            text = when {
+                isHindi -> "नमस्ते, बॉस"
+                isUrdu -> "السلام علیکم، باس"
+                else -> "Hello, Boss"
+            },
+            style = MaterialTheme.typography.headlineMedium,
+            color = cs.onBackground,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            text = when {
+                isHindi -> "आज मैं आपकी क्या मदद कर सकता हूँ?"
+                isUrdu -> "آج میں آپ کی کیا مدد کر سکتا ہوں؟"
+                else -> "How can I help you today?"
+            },
+            style = MaterialTheme.typography.bodyLarge,
+            color = cs.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+
+        Spacer(modifier = Modifier.height(26.dp))
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            MinimalPromptChip(
+                icon = Icons.Default.Search,
+                label = if (isUrdu) "ڈیپ ریسرچ" else if (isHindi) "डीप रिसर्च" else "Deep Research",
+                testTag = "prompt_chip_research",
+                onClick = onOpenResearch
+            )
+            MinimalPromptChip(
+                icon = Icons.Default.CameraAlt,
+                label = if (isUrdu) "کیمرہ اسکین" else if (isHindi) "कैमरा स्कैन" else "Scan with Camera",
+                testTag = "prompt_chip_camera",
+                onClick = onOpenCamera
+            )
+            MinimalPromptChip(
+                icon = Icons.Default.GraphicEq,
+                label = if (isVoiceActive) (if (isUrdu) "وائس جاری" else "Voice Active") else (if (isUrdu) "وائس موڈ" else if (isHindi) "वॉयस मोड" else "Voice Mode"),
+                testTag = "prompt_chip_voice",
+                onClick = onToggleVoice
+            )
+            MinimalPromptChip(
+                icon = Icons.Default.AutoAwesome,
+                label = if (isUrdu) "ایسٹرا ہب" else if (isHindi) "Astra हब" else "Astra Hub",
+                testTag = "directive_card_astra_hub",
+                onClick = onOpenAstra
+            )
+        }
+    }
+}
+
+@Composable
+private fun MinimalPromptChip(
+    icon: ImageVector,
+    label: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val isDark = LocalJarvisDarkTheme.current
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
+        color = cs.surfaceVariant.copy(alpha = if (isDark) 0.76f else 0.9f),
+        border = BorderStroke(0.85.dp, cs.outline.copy(alpha = if (isDark) 0.62f else 0.45f)),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .testTag(testTag)
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            // AI Cam Scanner Button
-            Surface(
-                onClick = onOpenAiCam,
-                shape = RoundedCornerShape(12.dp),
-                color = JarvisPurple.copy(alpha = 0.18f),
-                border = BorderStroke(1.dp, JarvisPurple.copy(alpha = 0.65f)),
-                modifier = Modifier
-                    .height(40.dp)
-                    .testTag("top_ai_cam_button")
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CameraAlt,
-                        contentDescription = "AI Camera Scanner",
-                        tint = JarvisPurple,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "AI CAM",
-                        color = JarvisPurple,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-            }
-
-            // Settings Button
-            Surface(
-                onClick = onOpenSettings,
-                shape = RoundedCornerShape(12.dp),
-                color = JarvisCyan.copy(alpha = 0.15f),
-                border = BorderStroke(1.dp, JarvisCyan.copy(alpha = 0.6f)),
-                modifier = Modifier
-                    .height(40.dp)
-                    .testTag("top_settings_button")
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = "Settings",
-                        tint = JarvisCyan,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "SETTINGS",
-                        color = JarvisCyan,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = cs.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = cs.onSurface,
+                fontWeight = FontWeight.Medium
+            )
         }
     }
 }
@@ -1073,6 +1313,8 @@ fun QuickHudStrip(
     messageCount: Int = 0,
     userDisplayName: String? = null,
     onOpenAccountLogin: () -> Unit = {},
+    onOpenAstra: () -> Unit = {},
+    onOpenSuite2: () -> Unit = {},
     onOpenCapCutEditing: () -> Unit = {},
     onOpenFeaturesHub: () -> Unit = {},
     onOpenChatHistory: () -> Unit = {},
@@ -1099,10 +1341,24 @@ fun QuickHudStrip(
     ) {
         QuickPillButton(
             icon = Icons.Default.AccountCircle,
-            label = userDisplayName?.trim()?.substringBefore(" ")?.takeIf { it.isNotBlank() }?.let { "Login: $it" } ?: "Login / Account",
+            label = userDisplayName?.trim()?.substringBefore(" ")?.takeIf { it.isNotBlank() }?.let { "Account: $it" } ?: "Preview Mode",
             tint = JarvisStatusReady,
             testTag = "top_account_login_button",
             onClick = onOpenAccountLogin
+        )
+        QuickPillButton(
+            icon = Icons.Default.AutoAwesome,
+            label = "GPT-6.3 Astra",
+            tint = JarvisCyan,
+            testTag = "top_astra_hub_button",
+            onClick = onOpenAstra
+        )
+        QuickPillButton(
+            icon = Icons.Default.AutoAwesome,
+            label = "AI Suite 2.0",
+            tint = Color(0xFF00E676),
+            testTag = "top_ai_suite2_button",
+            onClick = onOpenSuite2
         )
         QuickPillButton(
             icon = Icons.Default.MovieCreation,
@@ -1213,32 +1469,35 @@ private fun QuickPillButton(
     testTag: String,
     onClick: () -> Unit
 ) {
+    val cs = MaterialTheme.colorScheme
+    val isDark = LocalJarvisDarkTheme.current
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        color = JarvisCardBg,
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.35f)),
+        shape = RoundedCornerShape(18.dp),
+        color = cs.surfaceVariant.copy(alpha = if (isDark) 0.72f else 0.9f),
+        border = BorderStroke(0.75.dp, cs.outlineVariant),
         modifier = Modifier
-            .height(32.dp)
+            .height(34.dp)
             .testTag(testTag)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(15.dp)
+                tint = if (isDark) tint else cs.primary,
+                modifier = Modifier.size(14.dp)
             )
-            Spacer(modifier = Modifier.width(5.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = label,
-                color = JarvisTextSecondary,
+                color = cs.onSurface,
+                style = MaterialTheme.typography.labelMedium,
                 fontSize = 10.5.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                maxLines = 1
             )
         }
     }
@@ -1285,29 +1544,46 @@ fun StatusDisplayLabel(
         else -> "STANDBY" to JarvisStatusReady
     }
 
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(statusColor.copy(alpha = 0.15f))
-            .border(1.dp, statusColor.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
-            .padding(horizontal = 14.dp, vertical = 5.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(statusColor)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = statusText,
-                color = statusColor,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.sp
-            )
+    val cs = MaterialTheme.colorScheme
+    val isDark = LocalJarvisDarkTheme.current
+    val resolvedStatusColor = when {
+        status == AssistantStatus.LISTENING -> if (isDark) JarvisStatusListening else Color(0xFF059669)
+        status == AssistantStatus.THINKING -> if (isDark) JarvisStatusThinking else Color(0xFFD97706)
+        status == AssistantStatus.SPEAKING -> cs.tertiary
+        status == AssistantStatus.ERROR || status == AssistantStatus.INTERRUPTED -> cs.error
+        status == AssistantStatus.DISCONNECTED -> cs.onSurfaceVariant
+        else -> cs.primary
+    }
+
+    AnimatedContent(
+        targetState = statusText to resolvedStatusColor,
+        transitionSpec = { fadeIn() togetherWith fadeOut() },
+        label = "status_pill_transition"
+    ) { (text, color) ->
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = color.copy(alpha = if (isDark) 0.16f else 0.12f),
+            border = BorderStroke(1.dp, color.copy(alpha = 0.45f))
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(color)
+                )
+                Spacer(modifier = Modifier.width(7.dp))
+                Text(
+                    text = text,
+                    color = color,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp
+                )
+            }
         }
     }
 }

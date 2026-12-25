@@ -39,6 +39,10 @@ class AudioRecorder(
     var isNoiseSuppressionEnabled: Boolean = true
     var noiseSuppressionLevel: Float = 0.70f // 0.10f (mild) to 1.0f (aggressive)
 
+    // Voice Isolation (Primary speaker focus / Near-field vocal gate)
+    var isVoiceIsolationEnabled: Boolean = true
+    var voiceIsolationLevel: Float = 0.75f // 0.20f to 1.0f
+
     // Barge-in detection threshold
     private var bargeInThreshold = 0.35f
     var isAssistantSpeaking = false
@@ -56,6 +60,11 @@ class AudioRecorder(
         } catch (e: Exception) {
             Log.w(tag, "Failed to toggle hardware noise suppressor: ${e.message}")
         }
+    }
+
+    fun setVoiceIsolation(enabled: Boolean, level: Float = voiceIsolationLevel) {
+        isVoiceIsolationEnabled = enabled
+        voiceIsolationLevel = level.coerceIn(0.2f, 1.0f)
     }
 
     @SuppressLint("MissingPermission")
@@ -183,8 +192,14 @@ class AudioRecorder(
         }
         val rawRms = sqrt(sumSquare / numSamples) / 32767.0
 
-        // Dynamic noise gate threshold scaled by suppression level (0.012f to 0.057f)
-        val noiseGate = 0.012f + (noiseSuppressionLevel * 0.045f)
+        // Dynamic noise gate threshold scaled by suppression level and vocal isolation
+        // Calibrated to suppress background fan/hum/room chatter without clipping real speech.
+        val baseNoiseGate = 0.008f + (noiseSuppressionLevel * 0.022f)
+        val noiseGate = if (isVoiceIsolationEnabled) {
+            baseNoiseGate + (voiceIsolationLevel * 0.015f)
+        } else {
+            baseNoiseGate
+        }
 
         val outBuffer = ByteArray(bytesRead)
         val outShorts = ByteBuffer.wrap(outBuffer)

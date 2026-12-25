@@ -539,13 +539,13 @@ class ExampleRobolectricTest {
             .build()
         val repo = com.example.data.repository.ConversationRepository(db.conversationDao())
 
-        // Insert 65 messages via saveMessage (full scrollable history mode, no 50-item trimming)
+        // Insert 65 messages via saveMessage (lightweight rolling cap keeps latest 30 locally; full history syncs to Firebase Cloud)
         val insertedIds = mutableListOf<Long>()
         for (i in 1..65) {
             val id = repo.saveMessage(
                 com.example.service.ChatMessageItem(
                     role = if (i % 2 == 1) "user" else "model",
-                    text = if (i == 12) "Special Kotlin Jetpack Compose question #$i" else "Full history item #$i",
+                    text = if (i == 52) "Special Kotlin Jetpack Compose question #$i" else "Full history item #$i",
                     timestamp = 100000L + i * 1000L,
                     actionBadge = if (i % 2 == 0) "JARVIS" else null
                 )
@@ -554,15 +554,17 @@ class ExampleRobolectricTest {
         }
 
         val allPersisted = repo.getAllConversationsOnce()
-        assertEquals(65, allPersisted.size)
-        assertTrue(allPersisted.first().text.contains("#1"))
+        val expectedCap = com.example.data.LocalStorageManager.MAX_LOCAL_CONVERSATIONS
+        assertEquals(expectedCap, allPersisted.size)
+        assertTrue(allPersisted.first().text.contains("#${65 - expectedCap + 1}"))
         assertTrue(allPersisted.last().text.contains("#65"))
 
-        // Verify delete by id works cleanly
-        repo.deleteMessage(insertedIds.first())
+        // Verify delete by id works cleanly on retained item
+        val idToDelete = allPersisted.first().id
+        repo.deleteMessage(idToDelete)
         val afterDelete = repo.getAllConversationsOnce()
-        assertEquals(64, afterDelete.size)
-        assertFalse(afterDelete.any { it.id == insertedIds.first() })
+        assertEquals(expectedCap - 1, afterDelete.size)
+        assertFalse(afterDelete.any { it.id == idToDelete })
 
         // Verify search query finds specific conversation
         val searchHits = db.conversationDao().searchConversations("Jetpack Compose")
@@ -938,7 +940,7 @@ class ExampleRobolectricTest {
             }
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("top_chat_history_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("top_chat_history_button").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("top_master_defense_button").assertDoesNotExist()
         composeTestRule.onNodeWithText("Master & Defense").assertDoesNotExist()
     }
@@ -1454,6 +1456,111 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("amoled_map_city_input").assertIsDisplayed()
         composeTestRule.onNodeWithTag("amoled_map_close_button").performClick()
         assertTrue(closed)
+    }
+
+    @Test
+    fun `test preview mode works without sign-in gate in QuickHudStrip and AccountLoginSheet`() {
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                Column {
+                    com.example.ui.QuickHudStrip(
+                        isTermuxRunning = false,
+                        userDisplayName = null,
+                        onOpenTermux = {},
+                        onOpenVideoHub = {},
+                        onOpenNotes = {},
+                        onOpenCommands = {},
+                        onOpenFeedback = {}
+                    )
+                    com.example.ui.components.AccountLoginSheet(
+                        userDisplayName = null,
+                        userEmail = null,
+                        currentUserId = null,
+                        isCloudSyncActive = false,
+                        isPinLockEnabled = false,
+                        hasConfiguredPin = false,
+                        selectedLanguage = "en",
+                        onTogglePinLock = {},
+                        onSavePin = {},
+                        onLockNow = {},
+                        onSwitchAccount = {},
+                        onSignOut = {},
+                        onDismiss = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Preview Mode").assertIsDisplayed()
+        composeTestRule.onNodeWithText("PREVIEW").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Local Preview Mode — Full App Access Enabled").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("account_sheet_sign_out_button").assertDoesNotExist()
+    }
+
+    @Test
+    fun `test voice isolation and background noise suppression settings and state`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = JarvisViewModel(app)
+
+        assertTrue(vm.uiState.value.isNoiseSuppressionEnabled)
+        assertTrue(vm.uiState.value.isVoiceIsolationEnabled)
+        assertEquals(0.72f, vm.uiState.value.noiseSuppressionLevel, 0.05f)
+        assertEquals(0.65f, vm.uiState.value.voiceIsolationLevel, 0.05f)
+
+        vm.setNoiseSuppressionLevel(0.90f)
+        assertEquals(0.90f, vm.uiState.value.noiseSuppressionLevel, 0.01f)
+
+        vm.setVoiceIsolationLevel(0.85f)
+        assertEquals(0.85f, vm.uiState.value.voiceIsolationLevel, 0.01f)
+
+        vm.toggleVoiceIsolation(false)
+        assertFalse(vm.uiState.value.isVoiceIsolationEnabled)
+
+        vm.toggleVoiceIsolation(true)
+        assertTrue(vm.uiState.value.isVoiceIsolationEnabled)
+
+        var voiceIsoToggled = false
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                com.example.ui.components.SettingsSheet(
+                    apiKey = "",
+                    selectedVoice = "Kore",
+                    selectedModelPersona = "JARVIS",
+                    isVoiceOutputEnabled = true,
+                    speechRate = 1.0f,
+                    speechPitch = 1.0f,
+                    isContinuousListening = true,
+                    bargeInSensitivity = 0.35f,
+                    isWakeWordEnabled = true,
+                    wakeWordSensitivity = 0.5f,
+                    isNoiseSuppressionEnabled = true,
+                    noiseSuppressionLevel = 0.8f,
+                    isVoiceIsolationEnabled = true,
+                    voiceIsolationLevel = 0.85f,
+                    onToggleVoiceIsolation = { voiceIsoToggled = it },
+                    onSaveApiKey = {},
+                    onVoiceSelected = {},
+                    onVoiceGenderSelected = {},
+                    onLanguageSelected = {},
+                    onModelPersonaChanged = {},
+                    onVoiceOutputToggled = {},
+                    onSpeechRateChanged = {},
+                    onSpeechPitchChanged = {},
+                    onContinuousListeningToggled = {},
+                    onBargeInSensitivityChanged = {},
+                    onWakeWordToggled = {},
+                    onWakeWordSensitivityChanged = {},
+                    onTestVoice = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("noise_suppression_switch").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("voice_isolation_switch").performScrollTo().assertIsDisplayed().performClick()
+        assertFalse(voiceIsoToggled)
+        composeTestRule.onNodeWithTag("voice_isolation_slider").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("صرف میری آواز سنے (Voice Isolation • Ignore Background Voices)").assertIsDisplayed()
     }
 }
 

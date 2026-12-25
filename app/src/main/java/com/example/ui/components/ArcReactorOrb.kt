@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -20,9 +21,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,10 +31,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
@@ -43,10 +45,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.AssistantStatus
-import com.example.ui.theme.JarvisCrimson
+import com.example.ui.theme.JarvisCyan
+import com.example.ui.theme.JarvisElectricBlue
+import com.example.ui.theme.JarvisEmerald
 import com.example.ui.theme.JarvisGold
-import com.example.ui.theme.JarvisObsidian
-import com.example.ui.theme.JarvisPurple
+import com.example.ui.theme.JarvisGoldDim
+import com.example.ui.theme.JarvisGoldHighlight
+import com.example.ui.theme.LocalJarvisDarkTheme
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -55,78 +61,86 @@ fun ArcReactorOrb(
     status: AssistantStatus,
     amplitude: Float,
     isSpeaking: Boolean,
-    orbType: String = "ENERGY", // "CLASSIC", "ENERGY", "NEON"
-    colorHue: Float = 180f,
-    size: Dp = 185.dp,
+    orbType: String = "ENERGY",
+    colorHue: Float = 188f,
+    size: Dp = 180.dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "reactor_anim")
+    val isDark = LocalJarvisDarkTheme.current
+    val cs = MaterialTheme.colorScheme
+    val infiniteTransition = rememberInfiniteTransition(label = "jarvis_emblem_orb_anim")
 
-    // Slow or fast rotation based on state
-    val rotationSpeed = when (status) {
-        AssistantStatus.THINKING -> 2000
-        AssistantStatus.SPEAKING -> 3500
-        AssistantStatus.LISTENING -> 5500
-        else -> 10000
+    val breathePeriod = when (status) {
+        AssistantStatus.THINKING -> 1200
+        AssistantStatus.SPEAKING -> 950
+        AssistantStatus.LISTENING -> 1150
+        else -> 3200
     }
 
-    val outerRotation by infiniteTransition.animateFloat(
+    val breatheScale by infiniteTransition.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.03f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = breathePeriod, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "orb_breathe"
+    )
+
+    val outerSpin by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = rotationSpeed, easing = LinearEasing),
+            animation = tween(durationMillis = if (status == AssistantStatus.THINKING) 5200 else 18000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "outer_rot"
+        label = "orb_energy_spin"
     )
 
-    val innerRotation by infiniteTransition.animateFloat(
+    val counterSpin by infiniteTransition.animateFloat(
         initialValue = 360f,
         targetValue = 0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = (rotationSpeed * 1.4).toInt(), easing = LinearEasing),
+            animation = tween(durationMillis = 28000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "inner_rot"
+        label = "orb_brass_spin"
     )
 
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_scale"
-    )
-
-    // Dynamic amplitude reaction
     val animatedAmp = remember { Animatable(0f) }
     LaunchedEffect(amplitude) {
         animatedAmp.animateTo(
-            targetValue = amplitude,
-            animationSpec = tween(durationMillis = 80, easing = LinearEasing)
+            targetValue = amplitude.coerceIn(0f, 1f),
+            animationSpec = tween(durationMillis = 100, easing = LinearEasing)
         )
     }
 
-    val baseHueColor = remember(colorHue) {
-        Color.hsv(colorHue.coerceIn(0f, 360f), 0.88f, 1f)
+    val listeningColor = if (isDark) JarvisEmerald else Color(0xFF008F6B)
+    val thinkingColor = if (isDark) JarvisGoldHighlight else cs.secondary
+    val baseEnergyColor = if (isDark) JarvisCyan else cs.primary
+
+    val targetEnergyColor = when (status) {
+        AssistantStatus.LISTENING -> listeningColor
+        AssistantStatus.THINKING -> thinkingColor
+        AssistantStatus.ERROR, AssistantStatus.INTERRUPTED -> cs.error
+        AssistantStatus.DISCONNECTED -> cs.onSurfaceVariant
+        else -> baseEnergyColor
     }
 
-    val primaryColor = when (status) {
-        AssistantStatus.READY -> baseHueColor
-        AssistantStatus.CONNECTING -> baseHueColor
-        AssistantStatus.LISTENING -> Color(0xFF00E676)
-        AssistantStatus.THINKING -> JarvisGold
-        AssistantStatus.SPEAKING -> if (colorHue in 250f..300f) Color(0xFF00E5FF) else JarvisPurple
-        AssistantStatus.INTERRUPTED -> JarvisCrimson
-        AssistantStatus.ERROR -> JarvisCrimson
-        AssistantStatus.DISCONNECTED -> Color(0xFF64748B)
-        AssistantStatus.RECONNECTING -> JarvisGold
-    }
+    val energyColor by animateColorAsState(
+        targetValue = targetEnergyColor,
+        animationSpec = tween(320),
+        label = "orb_energy_color"
+    )
 
-    val glowAlpha = (0.28f + (animatedAmp.value * 0.52f)).coerceIn(0.2f, 0.98f)
+    val goldPrimary = if (isDark) JarvisGold else Color(0xFF9C7B32)
+    val goldDark = if (isDark) JarvisGoldDim else Color(0xFF6B5320)
+    val electricRim = if (isDark) JarvisElectricBlue else Color(0xFF006D9E)
+
+    val ampBoost = 1f + (animatedAmp.value * 0.08f)
+    val coreImageSize = size * 0.72f
+    val coreScale = 1f + (animatedAmp.value * 0.04f)
 
     Box(
         modifier = modifier
@@ -139,17 +153,22 @@ fun ArcReactorOrb(
             ),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.fillMaxSize().padding(10.dp)) {
+        // Outer precision HUD glow + machined brass ring + rotating plasma cyan arcs
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(2.dp)
+        ) {
             val center = Offset(this.size.width / 2f, this.size.height / 2f)
-            val maxRadius = (this.size.minDimension / 2f) * pulseScale
+            val baseRadius = this.size.minDimension / 2f
 
-            // 1. Ambient Holographic Radial Glow
-            val glowRadius = maxRadius * (1.15f + animatedAmp.value * 0.45f)
+            // Ambient electric cyan radial energy wash
+            val glowRadius = (baseRadius * breatheScale * ampBoost).coerceAtMost(baseRadius)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        primaryColor.copy(alpha = glowAlpha),
-                        primaryColor.copy(alpha = glowAlpha * 0.45f),
+                        energyColor.copy(alpha = if (isDark) 0.30f + animatedAmp.value * 0.16f else 0.22f),
+                        electricRim.copy(alpha = if (isDark) 0.12f else 0.08f),
                         Color.Transparent
                     ),
                     center = center,
@@ -159,202 +178,115 @@ fun ArcReactorOrb(
                 center = center
             )
 
-            when (orbType.uppercase()) {
-                "CLASSIC" -> {
-                    // Classic Smooth Spherical Particle Halo
-                    drawCircle(
-                        color = primaryColor.copy(alpha = 0.45f),
-                        radius = maxRadius,
-                        center = center,
-                        style = Stroke(width = 2.dp.toPx())
-                    )
-                    drawCircle(
-                        color = primaryColor.copy(alpha = 0.7f),
-                        radius = maxRadius * 0.82f,
-                        center = center,
-                        style = Stroke(
-                            width = 3.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(20f, 10f), outerRotation)
-                        )
-                    )
-                    drawCircle(
-                        color = primaryColor.copy(alpha = 0.9f),
-                        radius = maxRadius * 0.6f,
-                        center = center,
-                        style = Stroke(width = 2.dp.toPx())
-                    )
-                }
-
-                "NEON" -> {
-                    // Neon Geometric Cyber Crystalline Ring
-                    drawCircle(
-                        color = primaryColor.copy(alpha = 0.5f),
-                        radius = maxRadius,
-                        center = center,
-                        style = Stroke(
-                            width = 2.5.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(30f, 8f, 8f, 8f), outerRotation)
-                        )
-                    )
-
-                    // Hexagonal node points
-                    val nodeRadius = maxRadius * 0.88f
-                    for (i in 0 until 6) {
-                        val angle = Math.toRadians((outerRotation + i * 60).toDouble())
-                        val nodeOffset = Offset(
-                            center.x + (nodeRadius * cos(angle)).toFloat(),
-                            center.y + (nodeRadius * sin(angle)).toFloat()
-                        )
-                        drawCircle(
-                            color = primaryColor,
-                            radius = (4.dp.toPx() * (1f + animatedAmp.value * 0.5f)),
-                            center = nodeOffset
-                        )
-                    }
-
-                    // Inner high-density neon ring
-                    drawCircle(
-                        color = primaryColor,
-                        radius = maxRadius * 0.65f,
-                        center = center,
-                        style = Stroke(
-                            width = 3.5.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 12f), innerRotation)
-                        )
-                    )
-                }
-
-                else -> {
-                    // "ENERGY" - High-Velocity Dual Vortex Reactor (Default)
-                    // Outer Technical Ring
-                    drawCircle(
-                        color = primaryColor.copy(alpha = 0.4f),
-                        radius = maxRadius,
-                        center = center,
-                        style = Stroke(
-                            width = 2.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(15f, 15f), outerRotation)
-                        )
-                    )
-
-                    // Segmented Energy Arcs
-                    val arcRadius = maxRadius * 0.85f
-                    val strokeWidth = 4.dp.toPx()
-                    for (i in 0 until 4) {
-                        val startAngle = outerRotation + (i * 90f) + 15f
-                        drawArc(
-                            color = primaryColor.copy(alpha = 0.85f),
-                            startAngle = startAngle,
-                            sweepAngle = 60f,
-                            useCenter = false,
-                            topLeft = Offset(center.x - arcRadius, center.y - arcRadius),
-                            size = androidx.compose.ui.geometry.Size(arcRadius * 2, arcRadius * 2),
-                            style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                        )
-                    }
-
-                    // Middle Ring with Ticks
-                    val tickRadius = maxRadius * 0.68f
-                    for (i in 0 until 16) {
-                        val angleRad = Math.toRadians((innerRotation + (i * 22.5)).toDouble())
-                        val innerPoint = Offset(
-                            center.x + (tickRadius - 6.dp.toPx()) * cos(angleRad).toFloat(),
-                            center.y + (tickRadius - 6.dp.toPx()) * sin(angleRad).toFloat()
-                        )
-                        val outerPoint = Offset(
-                            center.x + tickRadius * cos(angleRad).toFloat(),
-                            center.y + tickRadius * sin(angleRad).toFloat()
-                        )
-                        drawLine(
-                            color = primaryColor.copy(alpha = 0.65f),
-                            start = innerPoint,
-                            end = outerPoint,
-                            strokeWidth = 2.dp.toPx()
-                        )
-                    }
-                }
+            // Outer calibrated tick ring (subtle brass precision markings)
+            val tickOuter = baseRadius * 0.94f
+            val tickInnerMajor = baseRadius * 0.89f
+            val tickInnerMinor = baseRadius * 0.915f
+            for (i in 0 until 36) {
+                val angleRad = ((i * 10f) + counterSpin * 0.15f) * PI / 180.0
+                val isMajor = i % 3 == 0
+                val inner = if (isMajor) tickInnerMajor else tickInnerMinor
+                val start = Offset(
+                    center.x + (cos(angleRad) * inner).toFloat(),
+                    center.y + (sin(angleRad) * inner).toFloat()
+                )
+                val end = Offset(
+                    center.x + (cos(angleRad) * tickOuter).toFloat(),
+                    center.y + (sin(angleRad) * tickOuter).toFloat()
+                )
+                drawLine(
+                    color = if (isMajor) goldPrimary.copy(alpha = 0.65f) else goldDark.copy(alpha = 0.35f),
+                    start = start,
+                    end = end,
+                    strokeWidth = if (isMajor) 1.5.dp.toPx() else 0.8.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
             }
 
-            // Core Ring common to all styles
-            val coreRingRadius = maxRadius * 0.46f
-            drawCircle(
-                color = primaryColor,
-                radius = coreRingRadius,
-                center = center,
-                style = Stroke(width = 3.dp.toPx())
+            // Rotating dual electric-cyan reactor energy arcs
+            val arcRadius = baseRadius * 0.84f * (0.985f + animatedAmp.value * 0.025f)
+            val arcSweep = when (status) {
+                AssistantStatus.THINKING -> 88f
+                AssistantStatus.LISTENING -> 125f
+                AssistantStatus.SPEAKING -> 135f
+                else -> 112f
+            }
+            val strokePx = if (status == AssistantStatus.LISTENING || isSpeaking) 3.dp.toPx() else 2.2.dp.toPx()
+            drawArc(
+                color = energyColor.copy(alpha = if (isDark) 0.88f else 0.78f),
+                startAngle = outerSpin,
+                sweepAngle = arcSweep,
+                useCenter = false,
+                topLeft = Offset(center.x - arcRadius, center.y - arcRadius),
+                size = Size(arcRadius * 2f, arcRadius * 2f),
+                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+            )
+            drawArc(
+                color = electricRim.copy(alpha = if (isDark) 0.72f else 0.55f),
+                startAngle = outerSpin + 180f,
+                sweepAngle = arcSweep,
+                useCenter = false,
+                topLeft = Offset(center.x - arcRadius, center.y - arcRadius),
+                size = Size(arcRadius * 2f, arcRadius * 2f),
+                style = Stroke(width = strokePx, cap = StrokeCap.Round)
             )
 
-            // Inner solid core glow
-            val solidCoreRadius = maxRadius * 0.38f * (1f + animatedAmp.value * 0.25f)
+            // Brushed antique brass inner bezel framing the emblem image
+            val bezelRadius = baseRadius * 0.76f
             drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        primaryColor.copy(alpha = 0.55f),
-                        primaryColor.copy(alpha = 0.2f),
-                        Color.Transparent
-                    ),
-                    center = center,
-                    radius = solidCoreRadius * 1.35f
+                brush = Brush.sweepGradient(
+                    colors = listOf(goldDark, goldPrimary, JarvisGoldHighlight.copy(alpha = if (isDark) 0.9f else 0.7f), goldDark, goldPrimary, goldDark),
+                    center = center
                 ),
-                radius = solidCoreRadius * 1.35f,
-                center = center
+                radius = bezelRadius,
+                center = center,
+                style = Stroke(width = 1.6.dp.toPx())
             )
         }
 
-        // Center High-Tech JARVIS AI Core Logo
-        val coreSize = size * 0.58f
+        // Attached JARVIS brass & cyan arc-reactor emblem core
         Box(
             modifier = Modifier
-                .size(coreSize)
+                .size(coreImageSize)
+                .scale(coreScale)
                 .clip(CircleShape)
-                .border(2.dp, primaryColor.copy(alpha = 0.85f), CircleShape)
-                .background(JarvisObsidian),
+                .border(
+                    width = 1.25.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            goldPrimary.copy(alpha = 0.85f),
+                            energyColor.copy(alpha = 0.55f),
+                            goldDark.copy(alpha = 0.85f)
+                        )
+                    ),
+                    shape = CircleShape
+                ),
             contentAlignment = Alignment.Center
         ) {
             Image(
-                painter = painterResource(id = R.drawable.img_jarvis_logo),
-                contentDescription = "JARVIS Core Reactor Logo",
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape),
-                contentScale = ContentScale.Crop
+                painter = painterResource(id = R.drawable.jarvis_emblem_core),
+                contentDescription = if (isSpeaking) "JARVIS speaking — tap to stop" else "JARVIS — tap to speak",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
             )
 
-            // Dynamic holographic state tint overlay
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                primaryColor.copy(alpha = if (status == AssistantStatus.READY) 0.15f else 0.35f)
-                            )
-                        )
+            // Subtle stop indicator only while actively speaking so the emblem stays completely clean otherwise
+            if (isSpeaking) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .border(1.dp, energyColor.copy(alpha = 0.75f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Stop,
+                        contentDescription = "Stop Speaking",
+                        tint = energyColor,
+                        modifier = Modifier.size(22.dp)
                     )
-            )
-
-            // Center Interactive Action Glyphs
-            val icon = if (isSpeaking) {
-                Icons.Default.Stop
-            } else {
-                Icons.Default.Mic
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(JarvisObsidian.copy(alpha = 0.82f))
-                    .border(1.5.dp, primaryColor, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = if (isSpeaking) "Stop Speaking" else "Microphone",
-                    tint = primaryColor,
-                    modifier = Modifier.size(19.dp)
-                )
+                }
             }
         }
     }

@@ -168,6 +168,7 @@ fun AccountLoginSheet(
                     .border(1.dp, JarvisStatusReady.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
+                    val isSignedIn = !currentUserId.isNullOrBlank()
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
@@ -187,19 +188,20 @@ fun AccountLoginSheet(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = userDisplayName?.takeIf { it.isNotBlank() } ?: "JARVIS Operator",
+                                text = userDisplayName?.takeIf { it.isNotBlank() } ?: if (isSignedIn) "JARVIS Operator" else "Preview Operator",
                                 color = JarvisTextPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = userEmail?.takeIf { it.isNotBlank() } ?: "Signed in with Google",
+                                text = userEmail?.takeIf { it.isNotBlank() }
+                                    ?: if (isSignedIn) "Signed in with Google" else "Local Preview Mode • Sign-in bypassed",
                                 color = JarvisTextSecondary,
                                 fontSize = 12.sp
                             )
-                            if (!currentUserId.isNullOrBlank()) {
+                            if (isSignedIn) {
                                 Text(
-                                    text = "UID: ${currentUserId.take(12)}…",
+                                    text = "UID: ${currentUserId!!.take(12)}…",
                                     color = JarvisTextDim,
                                     fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace
@@ -209,14 +211,20 @@ fun AccountLoginSheet(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(JarvisEmerald.copy(alpha = 0.18f))
-                                .border(1.dp, JarvisEmerald.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                .background((if (isSignedIn) JarvisEmerald else JarvisCyan).copy(alpha = 0.18f))
+                                .border(1.dp, (if (isSignedIn) JarvisEmerald else JarvisCyan).copy(alpha = 0.5f), RoundedCornerShape(8.dp))
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = JarvisEmerald, modifier = Modifier.size(12.dp))
+                                Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = if (isSignedIn) JarvisEmerald else JarvisCyan, modifier = Modifier.size(12.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("VERIFIED", color = JarvisEmerald, fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                Text(
+                                    text = if (isSignedIn) "VERIFIED" else "PREVIEW",
+                                    color = if (isSignedIn) JarvisEmerald else JarvisCyan,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace
+                                )
                             }
                         }
                     }
@@ -232,47 +240,49 @@ fun AccountLoginSheet(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (isCloudSyncActive) "Firestore Cloud Backup & Multi-Device Sync Active" else "Local Session Mode",
+                            text = if (isCloudSyncActive) "Firestore Cloud Backup & Multi-Device Sync Active" else "Local Preview Mode — Full App Access Enabled",
                             color = if (isCloudSyncActive) JarvisStatusReady else JarvisTextSecondary,
                             fontSize = 11.sp
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    if (isSignedIn) {
+                        Spacer(modifier = Modifier.height(12.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = onSwitchAccount,
-                            shape = RoundedCornerShape(10.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, JarvisCyan.copy(alpha = 0.6f)),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("switch_google_account_button")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Default.SwitchAccount, contentDescription = null, tint = JarvisCyan, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Switch Account", color = JarvisCyan, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                        }
+                            OutlinedButton(
+                                onClick = onSwitchAccount,
+                                shape = RoundedCornerShape(10.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, JarvisCyan.copy(alpha = 0.6f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("switch_google_account_button")
+                            ) {
+                                Icon(Icons.Default.SwitchAccount, contentDescription = null, tint = JarvisCyan, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Switch Account", color = JarvisCyan, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            }
 
-                        Button(
-                            onClick = onSignOut,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = JarvisCrimson.copy(alpha = 0.2f),
-                                contentColor = Color(0xFFFF8A80)
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("account_sheet_sign_out_button")
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Sign Out", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            Button(
+                                onClick = onSignOut,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = JarvisCrimson.copy(alpha = 0.2f),
+                                    contentColor = Color(0xFFFF8A80)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("account_sheet_sign_out_button")
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Sign Out", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
